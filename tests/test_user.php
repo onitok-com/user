@@ -100,7 +100,7 @@ try {
 
     // 3. Start both HTTP servers (onitok-com/pay + onitok-com/user)
     $pidPay = (int)trim((string)shell_exec(sprintf(
-        'ONITOK_PAY_CONFIG=%s ONITOK_PAY_DB=%s ONITOK_PAY_ALLOW_LOOPBACK=1 php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!',
+        'ONITOK_PAY_CONFIG=%s ONITOK_PAY_DB=%s ONITOK_PAY_ALLOW_LOOPBACK=1 ONITOK_PAY_TEST_ACTOR_EMAIL=buyer@firma.pl php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!',
         escapeshellarg($payCfgFile), escapeshellarg($payDbFile), $payPort, escapeshellarg($payRepo . '/app/public')
     )));
     $pidUser = (int)trim((string)shell_exec(sprintf(
