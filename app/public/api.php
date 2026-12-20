@@ -11,7 +11,9 @@ require_once $libDir . '/UserCatalog.php';
 require_once $libDir . '/UserAuth.php';
 require_once $libDir . '/UserStore.php';
 require_once $libDir . '/PayClient.php';
+require_once $libDir . '/CompanyLookup.php';
 
+use Onitok\User\CompanyLookup;
 use Onitok\User\PayClient;
 use Onitok\User\UserAuth;
 use Onitok\User\UserCatalog;
@@ -40,6 +42,21 @@ try {
 
     if ($op === 'catalog' && $method === 'GET') {
         $sendJson(200, ['ok' => true, 'packages' => UserCatalog::packages($cfg)]);
+    }
+
+    if ($op === 'company/lookup') {
+        $rawBody = [];
+        if ($method === 'POST') {
+            $raw = (string)file_get_contents('php://input', false, null, 0, 8192);
+            $decoded = json_decode($raw, true);
+            $rawBody = is_array($decoded) ? $decoded : [];
+        } elseif ($method !== 'GET') {
+            $sendJson(405, ['ok' => false, 'error' => 'Wymagana metoda GET lub POST.']);
+        }
+        $identifier = trim((string)($rawBody['nip'] ?? $rawBody['vat'] ?? $_GET['nip'] ?? $_GET['vat'] ?? ''));
+        $countryHint = trim((string)($rawBody['country'] ?? $_GET['country'] ?? ''));
+        $res = CompanyLookup::lookup($cfg, $identifier, $countryHint, (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
+        $sendJson(200, $res);
     }
 
     if ($op === 'auth/login' && $method === 'GET') {

@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/lib/UserConfig.php';
 require_once dirname(__DIR__) . '/app/lib/UserCatalog.php';
+require_once dirname(__DIR__) . '/app/lib/CompanyLookup.php';
 require_once dirname(__DIR__) . '/app/lib/UserStore.php';
 require_once dirname(__DIR__) . '/app/lib/PayClient.php';
 require_once dirname(__DIR__) . '/app/lib/UserRenderer.php';
 
+use Onitok\User\CompanyLookup;
 use Onitok\User\PayClient;
 use Onitok\User\UserCatalog;
 use Onitok\User\UserConfig;
@@ -56,8 +58,59 @@ try {
 
     $payPort = 18995;
     $userPort = 18996;
+    $mockRegistryPort = 18997;
     $secret = 'shared_hmac_' . bin2hex(random_bytes(8));
     $entSecret = 'ent_hmac_' . bin2hex(random_bytes(8));
+
+    $mockRouter = $tmp . '/mock_registry.php';
+    file_put_contents($mockRouter, <<<'PHP'
+<?php
+$uri = $_SERVER['REQUEST_URI'] ?? '';
+header('Content-Type: application/json; charset=utf-8');
+if (str_contains($uri, '/vies/PL/5252344078')) {
+    echo json_encode(['isValid' => true, 'userError' => 'VALID', 'name' => 'GOOGLE POLAND SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ', 'address' => "RONDO IGNACEGO DASZYŃSKIEGO 2C\n00-843 WARSZAWA"]);
+    exit;
+}
+if (str_contains($uri, '/vies/CZ/27082440')) {
+    http_response_code(503);
+    echo json_encode(['userError' => 'MS_UNAVAILABLE']);
+    exit;
+}
+if (str_contains($uri, '/vatcomply/CZ27082440')) {
+    echo json_encode(['valid' => true, 'country_code' => 'CZ', 'vat_number' => '27082440', 'name' => 'Alza.cz a.s.', 'address' => "Jankovcova 1522/53\n170 00 PRAHA 7"]);
+    exit;
+}
+if (str_contains($uri, '/vies/DE/123456789')) {
+    echo json_encode(['isValid' => true, 'userError' => 'VALID', 'name' => '---', 'address' => '---']);
+    exit;
+}
+if (str_contains($uri, '/krs/0000240611')) {
+    echo json_encode(['odpis' => ['dane' => ['dzial1' => [
+        'danePodmiotu' => [
+            'nazwa' => 'GOOGLE POLAND SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ',
+            'identyfikatory' => ['nip' => '5252344078', 'regon' => '140182840'],
+        ],
+        'siedzibaIAdres' => ['adres' => [
+            'ulica' => 'RONDO IGNACEGO DASZYŃSKIEGO', 'nrDomu' => '2C', 'nrLokalu' => '',
+            'kodPocztowy' => '00-843', 'miejscowosc' => 'WARSZAWA',
+        ]],
+    ]]]]);
+    exit;
+}
+http_response_code(404);
+echo json_encode(['error' => 'not found']);
+PHP);
+
+    // CompanyLookup unit tests (checksum, normalization, tenant suggestion)
+    assertUser(CompanyLookup::isValidPolishNip('5252344078') === true, 'valid NIP 5252344078');
+    assertUser(CompanyLookup::isValidPolishNip('1234567890') === false, 'invalid NIP checksum 1234567890');
+    $normPl = CompanyLookup::normalizeIdentifier('PL 525-234-40-78');
+    assertUser($normPl['country'] === 'PL' && $normPl['nip'] === '5252344078' && $normPl['vat_id'] === 'PL5252344078', 'normalize PL VAT');
+    $normGr = CompanyLookup::normalizeIdentifier('GR123456789');
+    assertUser($normGr['country'] === 'GR' && $normGr['vies_country'] === 'EL' && $normGr['vat_id'] === 'EL123456789', 'map GR -> EL for VIES');
+    $normKrs = CompanyLookup::normalizeIdentifier('KRS 0000240611');
+    assertUser($normKrs['type'] === 'krs' && $normKrs['krs'] === '0000240611', 'normalize KRS');
+    assertUser(CompanyLookup::suggestTenantSlug('GOOGLE POLAND SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ') === 'google-poland.onitok.local', 'suggest tenant slug');
 
     $payCfgFile = $tmp . '/pay.config.php';
     $payDbFile = $tmp . '/pay.sqlite';
@@ -88,6 +141,12 @@ try {
         'db_path' => $userDbFile,
         'dsl_versions_file' => $versionsFile,
         'allow_loopback' => true,
+        'company_lookup' => [
+            'vies_url_template' => "http://127.0.0.1:{$mockRegistryPort}/vies/{country}/{number}",
+            'mf_url_template' => "http://127.0.0.1:{$mockRegistryPort}/mf/{nip}",
+            'vatcomply_url_template' => "http://127.0.0.1:{$mockRegistryPort}/vatcomply/{vat_id}",
+            'krs_url_template' => "http://127.0.0.1:{$mockRegistryPort}/krs/{krs}?reg={registry}",
+        ],
     ], true) . ";\n");
 
     putenv("ONITOK_USER_CONFIG={$userCfgFile}");
@@ -106,6 +165,10 @@ try {
     $pidUser = (int)trim((string)shell_exec(sprintf(
         'ONITOK_USER_CONFIG=%s ONITOK_USER_DB=%s ONITOK_USER_ALLOW_LOOPBACK=1 php -S 127.0.0.1:%d -t %s >/dev/null 2>&1 & echo $!',
         escapeshellarg($userCfgFile), escapeshellarg($userDbFile), $userPort, escapeshellarg(dirname(__DIR__) . '/app/public')
+    )));
+    $pidMock = (int)trim((string)shell_exec(sprintf(
+        'php -S 127.0.0.1:%d %s >/dev/null 2>&1 & echo $!',
+        $mockRegistryPort, escapeshellarg($mockRouter)
     )));
 
     try {
@@ -129,6 +192,25 @@ try {
         $catRaw = @file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=catalog");
         $cat = is_string($catRaw) ? json_decode($catRaw, true) : null;
         assertUser(is_array($cat) && ($cat['packages'][0]['net_minor'] ?? 0) === 990000, 'HTTP catalog matches versions.json');
+
+        // 4b. Live HTTP company/lookup tests (PL NIP + SQLite cache + VIES 503 fallback + DE RODO + KRS + 422)
+        $l1 = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=525-234-40-78"), true);
+        assertUser(($l1['ok'] ?? false) === true && ($l1['found'] ?? false) === true && ($l1['cached'] ?? true) === false, 'HTTP company/lookup PL uncached');
+        assertUser(($l1['company']['name'] ?? '') === 'GOOGLE POLAND SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ', 'PL lookup company name');
+        $l2 = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=5252344078"), true);
+        assertUser(($l2['ok'] ?? false) === true && ($l2['cached'] ?? false) === true, 'HTTP company/lookup PL returns SQLite cache on second request');
+
+        $cz = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=CZ27082440"), true);
+        assertUser(($cz['ok'] ?? false) === true && ($cz['source'] ?? '') === 'VATComply' && ($cz['company']['name'] ?? '') === 'Alza.cz a.s.', 'CZ fallback to VATComply when VIES returns 503');
+
+        $de = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=DE123456789"), true);
+        assertUser(($de['ok'] ?? false) === true && ($de['vat_valid'] ?? false) === true && ($de['name_redacted'] ?? false) === true, 'DE redacted VAT-UE handled gracefully');
+
+        $krs = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=KRS0000240611"), true);
+        assertUser(($krs['ok'] ?? false) === true && ($krs['found'] ?? false) === true && ($krs['company']['nip'] ?? '') === '5252344078', 'KRS lookup returns name and NIP');
+
+        @file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=1234567890", false, $ctxUnauth);
+        assertUser(str_contains($http_response_header[0] ?? '', '422'), 'Invalid NIP checksum returns HTTP 422');
 
         // 5. Reject forged webhook with 403
         $ctxForge = stream_context_create([
@@ -198,10 +280,15 @@ try {
         $ent = json_decode((string)$paidOrder['entitlement_json'], true);
         assertUser(($ent['schema'] ?? '') === 'onitok.entitlement/v1' && $ent['is_live'] === false && !empty($ent['hmac_sha256']), 'Entitlement JSON valid');
 
-        // XSS check in renderer
+        // XSS & UI autocomplete check in renderer
         $html = UserRenderer::render(null, $pkgs, 'local-box', 'csrf', $cfg);
         assertUser(str_contains($html, 'WYBRANY Z OFERTY') && str_contains($html, 'auth/login&amp;plan=local-box'), 'Pre-login page highlights selected plan');
+        $authHtml = UserRenderer::render($actor, $pkgs, 'local-box', 'csrf', $cfg, [$paidOrder]);
+        assertUser(str_contains($authHtml, 'id="lookupNipBtn"') && str_contains($authHtml, 'id="nipStatus"') && str_contains($authHtml, 'IE — Irlandia'), 'Authenticated UI includes NIP lookup button, status, and full EU country list');
     } finally {
+        if ($pidMock > 0) {
+            shell_exec("kill {$pidMock} 2>/dev/null || true");
+        }
         if ($pidUser > 0) {
             shell_exec("kill {$pidUser} 2>/dev/null || true");
         }

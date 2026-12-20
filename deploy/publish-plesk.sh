@@ -31,6 +31,7 @@ ssh -o BatchMode=yes "${PLESK_HOST}" "
   find ${VHOST_ROOT}/onitok-user-app ${HTTPDOCS_DIR} -mindepth 1 -type d -exec chmod 755 {} +
   /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/UserConfig.php
   /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/UserCatalog.php
+  /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/CompanyLookup.php
   /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/UserAuth.php
   /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/UserStore.php
   /opt/plesk/php/8.3/bin/php -l ${APP_LIB_DIR}/PayClient.php
@@ -53,4 +54,8 @@ echo "auth redirect -> ${AUTH_LOC}"
 AUTH_CODE="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' "${AUTH_LOC}")"
 test "${AUTH_CODE}" = "200"
 echo "personauth authorize -> HTTP ${AUTH_CODE}"
+curl -4 --max-time 10 -sf 'https://user.onitok.com/api.php?op=company/lookup&nip=5252344078' | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and d['found'] and 'GOOGLE' in d['company']['name'].upper(); print('company/lookup PL ok:', d['company']['name'])"
+BAD_NIP_CODE="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' 'https://user.onitok.com/api.php?op=company/lookup&nip=1234567890')"
+test "${BAD_NIP_CODE}" = "422"
+echo "invalid NIP -> HTTP ${BAD_NIP_CODE}"
 echo "=== Published https://user.onitok.com/ successfully ==="

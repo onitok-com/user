@@ -4,6 +4,7 @@ validate:
 	PYTHONPATH=/home/tom/github/wellmanifest/project-ssot/src python3 -m project_ssot validate ssot/project.ssot.json
 	php -l app/lib/UserConfig.php
 	php -l app/lib/UserCatalog.php
+	php -l app/lib/CompanyLookup.php
 	php -l app/lib/UserAuth.php
 	php -l app/lib/UserStore.php
 	php -l app/lib/PayClient.php

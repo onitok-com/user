@@ -43,6 +43,7 @@ final class UserConfig
             'dsl_versions_file' => (string)($loaded['dsl_versions_file'] ?? '/var/www/vhosts/onitok.com/onitok-dsl-private/versions.json'),
             'onitok_config_url' => (string)($loaded['onitok_config_url'] ?? 'https://onitok.com/?op=config'),
             'allow_loopback' => (bool)($loaded['allow_loopback'] ?? (getenv('ONITOK_USER_ALLOW_LOOPBACK') === '1')),
+            'company_lookup' => is_array($loaded['company_lookup'] ?? null) ? $loaded['company_lookup'] : [],
         ];
     }
 }

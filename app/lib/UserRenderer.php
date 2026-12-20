@@ -75,33 +75,63 @@ HTML;
           <div class="card">
             <h2>Dane do faktury i wdrożenia</h2>
             <form id="orderForm">
-              <div class="field">
-                <label for="f_tenant">Domena / identyfikator tenanta (np. firma.internal)</label>
-                <input id="f_tenant" name="tenant_slug" type="text" value="firma.internal" required>
-              </div>
-              <div class="field">
-                <label for="f_name">Nazwa firmy / nabywcy</label>
-                <input id="f_name" name="buyer_name" type="text" placeholder="Firma Sp. z o.o." required>
-              </div>
               <div class="field-row">
+                <div class="field">
+                  <label for="f_nip">NIP / VAT-UE (lub KRS) &mdash; autouzupełnianie</label>
+                  <div class="nip-row">
+                    <input id="f_nip" name="buyer_nip" type="text" placeholder="np. 5252344078, CZ27082440, KRS0000240611">
+                    <button id="lookupNipBtn" class="btn btn-ghost btn-sm" type="button">Pobierz dane firmy</button>
+                  </div>
+                </div>
                 <div class="field">
                   <label for="f_country">Kraj (ISO)</label>
                   <select id="f_country" name="buyer_country">
                     <option value="PL" selected>PL — Polska (VAT 23%)</option>
-                    <option value="DE">DE — Niemcy (VAT-UE 0% / 23%)</option>
-                    <option value="NL">NL — Holandia</option>
-                    <option value="CZ">CZ — Czechy</option>
-                    <option value="US">US — Poza UE (Eksport 0%)</option>
+                    <option value="DE">DE — Niemcy (UE)</option>
+                    <option value="CZ">CZ — Czechy (UE)</option>
+                    <option value="SK">SK — Słowacja (UE)</option>
+                    <option value="LT">LT — Litwa (UE)</option>
+                    <option value="NL">NL — Holandia (UE)</option>
+                    <option value="FR">FR — Francja (UE)</option>
+                    <option value="IE">IE — Irlandia (UE)</option>
+                    <option value="AT">AT — Austria (UE)</option>
+                    <option value="BE">BE — Belgia (UE)</option>
+                    <option value="BG">BG — Bułgaria (UE)</option>
+                    <option value="HR">HR — Chorwacja (UE)</option>
+                    <option value="CY">CY — Cypr (UE)</option>
+                    <option value="DK">DK — Dania (UE)</option>
+                    <option value="EE">EE — Estonia (UE)</option>
+                    <option value="FI">FI — Finlandia (UE)</option>
+                    <option value="GR">GR — Grecja (UE)</option>
+                    <option value="ES">ES — Hiszpania (UE)</option>
+                    <option value="LU">LU — Luksemburg (UE)</option>
+                    <option value="LV">LV — Łotwa (UE)</option>
+                    <option value="MT">MT — Malta (UE)</option>
+                    <option value="PT">PT — Portugalia (UE)</option>
+                    <option value="RO">RO — Rumunia (UE)</option>
+                    <option value="SI">SI — Słowenia (UE)</option>
+                    <option value="SE">SE — Szwecja (UE)</option>
+                    <option value="HU">HU — Węgry (UE)</option>
+                    <option value="IT">IT — Włochy (UE)</option>
+                    <option value="GB">GB — Wielka Brytania (Eksport 0%)</option>
+                    <option value="CH">CH — Szwajcaria (Eksport 0%)</option>
+                    <option value="NO">NO — Norwegia (Eksport 0%)</option>
+                    <option value="US">US — USA / Poza UE (Eksport 0%)</option>
                   </select>
                 </div>
-                <div class="field">
-                  <label for="f_nip">NIP / VAT-UE</label>
-                  <input id="f_nip" name="buyer_nip" type="text" placeholder="np. 5250001009 lub DE123456789">
-                </div>
+              </div>
+              <div id="nipStatus" class="lookup-status" aria-live="polite">Wpisz NIP (10 cyfr), VAT-UE (np. DE..., CZ...) lub KRS — nazwa firmy, adres i podatek VAT uzupełnią się automatycznie.</div>
+              <div class="field">
+                <label for="f_name">Nazwa firmy / nabywcy</label>
+                <input id="f_name" name="buyer_name" type="text" placeholder="Firma Sp. z o.o." required>
               </div>
               <div class="field">
                 <label for="f_addr">Adres rozliczeniowy</label>
                 <input id="f_addr" name="buyer_address" type="text" placeholder="ul. Przykładowa 1, 00-001 Warszawa">
+              </div>
+              <div class="field">
+                <label for="f_tenant">Domena / identyfikator tenanta (np. firma.internal)</label>
+                <input id="f_tenant" name="tenant_slug" type="text" value="firma.internal" required>
               </div>
               <div id="supportWrap" class="field check-row" style="display:none;">
                 <label><input id="f_support" name="add_support" type="checkbox"> Dodaj roczne wsparcie i aktualizacje (+2 400 PLN netto)</label>
@@ -192,6 +222,13 @@ HTML;
     .field-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
     .field label { display:block; font-size:0.83rem; color:var(--muted); margin-bottom:5px; font-weight:600; }
     .field input, .field select { width:100%; background:#0b1020; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-size:0.92rem; }
+    .nip-row { display:flex; gap:8px; align-items:stretch; }
+    .nip-row input { flex:1; min-width:0; }
+    .lookup-status { font-size:0.82rem; color:var(--muted); margin:-4px 0 12px; padding:7px 10px; border-radius:8px; background:#0b1020; border:1px solid var(--border); }
+    .lookup-status.ok { color:var(--ok); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.08); }
+    .lookup-status.warn { color:var(--warn); border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.08); }
+    .lookup-status.err { color:#fecaca; border-color:rgba(248,113,113,.4); background:rgba(248,113,113,.1); }
+    .lookup-status.loading { color:var(--acc); border-color:rgba(56,189,248,.4); background:rgba(56,189,248,.08); }
     .check-row label { display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text); }
     .check-row input { width:auto; }
     .totals-box { background:#0b1020; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin:14px 0; font-size:0.9rem; display:grid; gap:5px; }
@@ -273,8 +310,95 @@ HTML;
       var supportChk = document.getElementById('f_support');
       var countrySel = document.getElementById('f_country');
       var nipInput = document.getElementById('f_nip');
+      var nameInput = document.getElementById('f_name');
+      var addrInput = document.getElementById('f_addr');
+      var tenantInput = document.getElementById('f_tenant');
+      var lookupBtn = document.getElementById('lookupNipBtn');
+      var nipStatus = document.getElementById('nipStatus');
       var totalsBox = document.getElementById('totalsBox');
       var orderBtn = document.getElementById('orderBtn');
+
+      var EU_COUNTRIES = [
+        'AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR',
+        'DE','GR','HU','IE','IT','LV','LT','LU','MT','NL',
+        'PL','PT','RO','SK','SI','ES','SE'
+      ];
+      var lastLookupKey = '';
+      var lastAutoTenant = 'firma.internal';
+      var nipDebounceTimer = null;
+
+      function setLookupStatus(cls, text) {
+        if (!nipStatus) return;
+        nipStatus.className = 'lookup-status' + (cls ? (' ' + cls) : '');
+        nipStatus.textContent = text;
+      }
+
+      function normalizeLookupCandidate(raw) {
+        return String(raw || '')
+          .trim()
+          .replace(/^(NIP|VAT)\s*:\s*/i, '')
+          .replace(/[\s.-]+/g, '')
+          .toUpperCase();
+      }
+
+      function isReadyIdentifier(clean) {
+        return /^\d{10}$/.test(clean) || /^KRS\d{10}$/.test(clean) || /^[A-Z]{2}[A-Z0-9]{6,14}$/.test(clean);
+      }
+
+      async function runCompanyLookup(force) {
+        var clean = normalizeLookupCandidate(nipInput.value);
+        if (!clean) {
+          if (force) setLookupStatus('warn', 'Wpisz NIP (10 cyfr), VAT-UE (np. PL..., DE..., CZ...) lub KRS.');
+          return;
+        }
+        if (!force && !isReadyIdentifier(clean)) return;
+        var ccHint = (countrySel.value || 'PL').toUpperCase();
+        var reqKey = clean + '|' + ccHint;
+        if (!force && reqKey === lastLookupKey) return;
+        lastLookupKey = reqKey;
+
+        if (lookupBtn) lookupBtn.disabled = true;
+        setLookupStatus('loading', 'Sprawdzam dane firmy w rejestrach (EU VIES / MF / KRS)...');
+        try {
+          var url = '/api.php?op=company/lookup&nip=' + encodeURIComponent(clean) + '&country=' + encodeURIComponent(ccHint);
+          var res = await fetch(url, { headers: { 'X-Onitok-User': '1' } });
+          var data = await res.json();
+          if (!res.ok || !data || !data.ok) {
+            throw new Error((data && data.error) || ('Błąd HTTP ' + res.status));
+          }
+          var comp = data.company || {};
+          if (comp.country && countrySel.querySelector('option[value="' + comp.country + '"]')) {
+            countrySel.value = comp.country;
+          }
+          if (comp.nip || comp.vat_id) {
+            var preferredId = (comp.country === 'PL' && comp.nip) ? comp.nip : (comp.vat_id || comp.nip);
+            if (preferredId && normalizeLookupCandidate(nipInput.value) === clean) {
+              nipInput.value = preferredId;
+              lastLookupKey = normalizeLookupCandidate(preferredId) + '|' + (countrySel.value || 'PL').toUpperCase();
+            }
+          }
+          if (comp.name) nameInput.value = comp.name;
+          if (comp.address) addrInput.value = comp.address;
+          if (comp.suggested_tenant_slug) {
+            var curTenant = (tenantInput.value || '').trim();
+            if (!curTenant || curTenant === 'firma.internal' || curTenant === lastAutoTenant) {
+              tenantInput.value = comp.suggested_tenant_slug;
+              lastAutoTenant = comp.suggested_tenant_slug;
+            }
+          }
+          updateTotals();
+          var suffix = data.cached ? ' [cache]' : (data.source ? (' [' + data.source + ']') : '');
+          if (data.found && !data.name_redacted) {
+            setLookupStatus('ok', (data.message || 'Uzupełniono dane firmy.') + suffix);
+          } else {
+            setLookupStatus('warn', (data.message || 'Zweryfikowano numer — sprawdź pola firmy.') + suffix);
+          }
+        } catch (err) {
+          setLookupStatus('err', err.message || 'Nie udało się pobrać danych firmy.');
+        } finally {
+          if (lookupBtn) lookupBtn.disabled = false;
+        }
+      }
 
       function currentPkg() {
         return PACKAGES.find(function (p) { return p.id === activePlan; }) || PACKAGES[0];
@@ -314,12 +438,12 @@ HTML;
         var bps = 2300;
         var rule = 'PL VAT 23%';
         if (cc !== 'PL') {
-          if (['DE', 'NL', 'CZ'].indexOf(cc) >= 0 && /^[A-Z]{2}[A-Z0-9]{6,14}$/.test(cleanVat)) {
+          if (EU_COUNTRIES.indexOf(cc) >= 0 && /^[A-Z]{2}[A-Z0-9]{6,14}$/.test(cleanVat)) {
             bps = 0; rule = 'EU Reverse Charge 0% (VAT-UE)';
-          } else if (cc === 'US') {
-            bps = 0; rule = 'Eksport usług poza UE (0%)';
-          } else {
+          } else if (EU_COUNTRIES.indexOf(cc) >= 0) {
             bps = 2300; rule = 'EU bez aktywnego VAT-UE (23%)';
+          } else {
+            bps = 0; rule = 'Eksport usług poza UE (0%)';
           }
         }
         var vat = Math.round(net * (bps / 10000));
@@ -372,7 +496,33 @@ HTML;
 
       supportChk.addEventListener('change', updateTotals);
       countrySel.addEventListener('change', updateTotals);
-      nipInput.addEventListener('input', updateTotals);
+      nipInput.addEventListener('input', function () {
+        updateTotals();
+        clearTimeout(nipDebounceTimer);
+        var clean = normalizeLookupCandidate(nipInput.value);
+        if (isReadyIdentifier(clean)) {
+          nipDebounceTimer = setTimeout(function () { runCompanyLookup(false); }, 550);
+        }
+      });
+      nipInput.addEventListener('blur', function () {
+        clearTimeout(nipDebounceTimer);
+        if (isReadyIdentifier(normalizeLookupCandidate(nipInput.value))) {
+          runCompanyLookup(false);
+        }
+      });
+      nipInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          clearTimeout(nipDebounceTimer);
+          runCompanyLookup(true);
+        }
+      });
+      if (lookupBtn) {
+        lookupBtn.addEventListener('click', function () {
+          clearTimeout(nipDebounceTimer);
+          runCompanyLookup(true);
+        });
+      }
       renderPackages();
       updateTotals();
       renderOrders();
