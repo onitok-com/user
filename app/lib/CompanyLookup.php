@@ -25,7 +25,7 @@ final class CompanyLookup
     private const RATE_MAX_UPSTREAM = 25;
 
     private const DEFAULT_VIES_TPL = 'https://ec.europa.eu/taxation_customs/vies/rest-api/ms/{country}/vat/{number}';
-    private const DEFAULT_MF_TPL = 'https://wl-api.mf.gov.pl/api/search/nip/{nip}?date={date}';
+    private const DEFAULT_MF_TPL = 'https://wykazpodatnikowvat.mf.gov.pl/api/search/nip/{nip}?date={date}';
     private const DEFAULT_VATCOMPLY_TPL = 'https://api.vatcomply.com/vat?vat_number={vat_id}';
     private const DEFAULT_KRS_TPL = 'https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/{krs}?rejestr={registry}&format=json';
 
@@ -176,9 +176,12 @@ final class CompanyLookup
         }
 
         $templates = is_array($cfg['company_lookup'] ?? null) ? $cfg['company_lookup'] : [];
-        $result = $id['type'] === 'krs'
-            ? self::lookupKrs($id, $templates, $allowLoopback)
-            : self::lookupVat($id, $templates, $allowLoopback);
+        if ($id['type'] === 'krs') {
+            $result = self::lookupKrs($id, $templates, $allowLoopback);
+        } else {
+            $result = self::lookupViaCentralRouter($cfg, $id, $allowLoopback)
+                ?? self::lookupVat($id, $templates, $allowLoopback);
+        }
 
         $ttl = !empty($result['found']) ? self::CACHE_TTL_FOUND : self::CACHE_TTL_MISS;
         self::writeCache($pdo, $id['cache_key'], $result, $ttl);
@@ -263,6 +266,101 @@ SQL);
             ':ip' => $ipHash,
             ':ts' => $now,
         ]);
+    }
+
+    private static function lookupViaCentralRouter(array $cfg, array $id, bool $allowLoopback): ?array
+    {
+        $apiUrl = rtrim((string)($cfg['router_api_url'] ?? ''), '/');
+        $channelId = (string)($cfg['router_channel_id'] ?? 'user-onitok-com');
+        $secret = (string)($cfg['router_channel_secret'] ?? '');
+        if ($apiUrl === '' || $secret === '' || !extension_loaded('curl')) {
+            return null;
+        }
+        $target = $apiUrl . '/api.php?op=company/lookup';
+        $parts = parse_url($target);
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $isLoop = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+        if ($scheme !== 'https' && !($allowLoopback && $isLoop && $scheme === 'http')) {
+            return null;
+        }
+
+        $body = json_encode([
+            'nip' => $id['country'] === 'PL' ? $id['number'] : $id['vat_id'],
+            'country' => $id['country'],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
+        $ts = (string)time();
+        $sig = hash_hmac('sha256', $ts . '.' . $body, $secret);
+
+        $ch = curl_init($target);
+        if ($ch === false) {
+            return null;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 7,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_PROTOCOLS => $allowLoopback ? (CURLPROTO_HTTP | CURLPROTO_HTTPS) : CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYHOST => $isLoop ? 0 : 2,
+            CURLOPT_SSL_VERIFYPEER => !$isLoop,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json; charset=utf-8',
+                'Accept: application/json',
+                'X-Channel-Id: ' . $channelId,
+                'X-Router-Timestamp: ' . $ts,
+                'X-Router-Signature: ' . $sig,
+            ],
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        if ($code === 422 && is_array($decoded) && !empty($decoded['error'])) {
+            throw new RuntimeException((string)$decoded['error'], 422);
+        }
+        if ($code === 404) {
+            $errMsg = is_array($decoded) && !empty($decoded['error'])
+                ? (string)$decoded['error']
+                : ('Nie znaleziono firmy dla ' . ($id['vat_id'] ?: $id['number']) . '. Sprawdź numer lub wpisz dane ręcznie.');
+            return self::buildResponse($id, false, false, false, 'api.prototypowanie.pl', $errMsg, ['vat_status' => 'NOT_FOUND']);
+        }
+        if ($code < 200 || $code >= 300 || !is_array($decoded) || empty($decoded['ok']) || !is_array($decoded['company'] ?? null)) {
+            return null;
+        }
+
+        $comp = $decoded['company'];
+        $src = (string)($comp['source'] ?? 'api.prototypowanie.pl');
+        $found = !empty($comp['found']);
+        $valid = !empty($comp['valid']);
+        $name = trim((string)($comp['name'] ?? ''));
+        $redacted = $valid && ($name === '' || $name === '---');
+        $statusVat = (string)($comp['vat_status'] ?? ($valid ? 'VALID' : ''));
+        $msg = $redacted
+            ? 'Numer VAT-UE ' . $id['vat_id'] . ' jest aktywny (Reverse Charge 0%), lecz kraj wystawcy ukrywa nazwę — uzupełnij ją ręcznie.'
+            : 'Pobrano dane firmy przez centralny router api.prototypowanie.pl (' . $src . ($statusVat !== '' ? ', VAT: ' . $statusVat : '') . ').';
+
+        return self::buildResponse(
+            $id,
+            $found,
+            $valid,
+            $redacted,
+            $src,
+            $msg,
+            [
+                'name' => $name,
+                'address' => (string)($comp['address'] ?? ''),
+                'nip' => (string)($comp['nip'] ?? $id['nip']),
+                'vat_id' => (string)($comp['vat_id'] ?? $id['vat_id']),
+                'regon' => (string)($comp['regon'] ?? ''),
+                'krs' => (string)($comp['krs'] ?? $id['krs']),
+                'vat_status' => $statusVat,
+            ]
+        );
     }
 
     private static function resolveTemplate(array $templates, string $key, string $defaultTpl, bool $allowLoopback): string

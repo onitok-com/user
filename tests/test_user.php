@@ -67,6 +67,31 @@ try {
 <?php
 $uri = $_SERVER['REQUEST_URI'] ?? '';
 header('Content-Type: application/json; charset=utf-8');
+if (str_contains($uri, 'op=company/lookup')) {
+    $raw = (string)file_get_contents('php://input');
+    $sig = (string)($_SERVER['HTTP_X_ROUTER_SIGNATURE'] ?? '');
+    $ts = (string)($_SERVER['HTTP_X_ROUTER_TIMESTAMP'] ?? '');
+    $cid = (string)($_SERVER['HTTP_X_CHANNEL_ID'] ?? '');
+    $expected = hash_hmac('sha256', $ts . '.' . $raw, 'central_router_test_secret');
+    if ($cid !== 'user-onitok-com' || !hash_equals($expected, $sig)) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'invalid sig']);
+        exit;
+    }
+    $body = json_decode($raw, true) ?: [];
+    if (($body['nip'] ?? '') === '5261040828') {
+        echo json_encode(['ok' => true, 'company' => [
+            'found' => true, 'valid' => true, 'source' => 'mf-wykaz-vat',
+            'country' => 'PL', 'nip' => '5261040828', 'vat_id' => 'PL5261040828',
+            'name' => 'GŁÓWNY URZĄD STATYSTYCZNY', 'address' => 'ALEJA NIEPODLEGŁOŚCI 208, 00-925 WARSZAWA',
+            'vat_status' => 'Czynny', 'regon' => '000331501', 'krs' => '',
+        ]]);
+        exit;
+    }
+    http_response_code(503);
+    echo json_encode(['ok' => false, 'error' => 'router down']);
+    exit;
+}
 if (str_contains($uri, '/vies/PL/5252344078')) {
     echo json_encode(['isValid' => true, 'userError' => 'VALID', 'name' => 'GOOGLE POLAND SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ', 'address' => "RONDO IGNACEGO DASZYŃSKIEGO 2C\n00-843 WARSZAWA"]);
     exit;
@@ -211,6 +236,17 @@ PHP);
 
         @file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=1234567890", false, $ctxUnauth);
         assertUser(str_contains($http_response_header[0] ?? '', '422'), 'Invalid NIP checksum returns HTTP 422');
+
+        // 4c. Central HMAC router delegation + 503 fallback
+        $centralCfg = $cfg;
+        $centralCfg['router_api_url'] = "http://127.0.0.1:{$mockRegistryPort}";
+        $centralCfg['router_channel_id'] = 'user-onitok-com';
+        $centralCfg['router_channel_secret'] = 'central_router_test_secret';
+        $centralCfg['db_path'] = $tmp . '/user-central.sqlite';
+        $cHit = CompanyLookup::lookup($centralCfg, '5261040828', 'PL');
+        assertUser(($cHit['ok'] ?? false) === true && ($cHit['source'] ?? '') === 'mf-wykaz-vat' && ($cHit['company']['regon'] ?? '') === '000331501', 'Central HMAC router returns mf-wykaz-vat + REGON');
+        $cFallback = CompanyLookup::lookup($centralCfg, 'PL 525-234-40-78', 'PL');
+        assertUser(($cFallback['ok'] ?? false) === true && ($cFallback['source'] ?? '') === 'EU VIES', 'Falls back to direct EU VIES when central router returns 503');
 
         // 5. Reject forged webhook with 403
         $ctxForge = stream_context_create([

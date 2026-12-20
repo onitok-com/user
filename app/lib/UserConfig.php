@@ -30,6 +30,16 @@ final class UserConfig
             ? $envPay
             : (string)($loaded['pay_base_url'] ?? 'https://pay.onitok.com');
 
+        $envRouter = getenv('ONITOK_ROUTER_API_URL');
+        $routerApiUrl = (is_string($envRouter) && $envRouter !== '')
+            ? $envRouter
+            : (string)($loaded['router_api_url'] ?? ($loaded['router']['api_url'] ?? 'https://api.prototypowanie.pl'));
+
+        $envRouterSecret = getenv('ONITOK_ROUTER_CHANNEL_SECRET');
+        $routerChannelSecret = (is_string($envRouterSecret) && $envRouterSecret !== '')
+            ? $envRouterSecret
+            : (string)($loaded['router_channel_secret'] ?? ($loaded['router']['channel_secret'] ?? ''));
+
         return [
             'base_url' => rtrim((string)($loaded['base_url'] ?? 'https://user.onitok.com'), '/'),
             'personauth_issuer' => rtrim((string)($loaded['personauth_issuer'] ?? 'https://personauth.com'), '/'),
@@ -39,6 +49,9 @@ final class UserConfig
             'merchant_id' => (string)($loaded['merchant_id'] ?? 'user-onitok-com'),
             'merchant_secret' => (string)($loaded['merchant_secret'] ?? ''),
             'entitlement_secret' => (string)($loaded['entitlement_secret'] ?? ''),
+            'router_api_url' => rtrim($routerApiUrl, '/'),
+            'router_channel_id' => (string)($loaded['router_channel_id'] ?? ($loaded['router']['channel_id'] ?? 'user-onitok-com')),
+            'router_channel_secret' => $routerChannelSecret,
             'db_path' => $dbPath,
             'dsl_versions_file' => (string)($loaded['dsl_versions_file'] ?? '/var/www/vhosts/onitok.com/onitok-dsl-private/versions.json'),
             'onitok_config_url' => (string)($loaded['onitok_config_url'] ?? 'https://onitok.com/?op=config'),
