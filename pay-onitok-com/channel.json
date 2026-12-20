@@ -1,0 +1,13 @@
+{
+  "schema": "prototypowanie.pay-channels/v1",
+  "channel_id": "pay-onitok-com",
+  "domain": "pay.onitok.com",
+  "parent_domain": "onitok.com",
+  "source_repository": "onitok-com/user",
+  "gateway": {
+    "mode": "geo-routed-upstream",
+    "router_api_url": "https://api.prototypowanie.pl",
+    "default_entity": "prototypowanie.pl",
+    "hmac_headers": ["X-Channel-Id", "X-Router-Timestamp", "X-Router-Signature"]
+  }
+}

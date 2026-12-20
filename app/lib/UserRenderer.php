@@ -129,7 +129,7 @@ HTML;
       <section id="tab-deploy" class="tab-panel">
         <div class="card">
           <h2>Poświadczenia wdrożeniowe (`onitok.entitlement/v1`) i instalacja</h2>
-          <p class="sub">Po opłaceniu zamówienia w portalu <a href="{$payUrl}">pay.onitok.com</a> tutaj pobierzesz podpisane poświadczenie oraz komendę startową CLI (<a href="https://docs.onitok.com/" target="_blank" rel="noopener">docs.onitok.com</a>).</p>
+          <p class="sub">Po opłaceniu zamówienia w portalu <a href="{$payUrl}">pay.onitok.com</a> tutaj pobierzesz podpisane poświadczenie, a paczkę instalacyjną <code>.deb</code> dla Ubuntu/Debian pobierzesz w portalu <a href="https://get.onitok.com/">get.onitok.com</a> (<a href="https://docs.onitok.com/" target="_blank" rel="noopener">docs.onitok.com</a>).</p>
           <div id="deployList"></div>
         </div>
       </section>
@@ -212,6 +212,7 @@ HTML;
       <a class="brand" href="/"><span class="dot"></span><span>onitok <small style="color:var(--acc);font-weight:600;">user</small></span></a>
       <nav class="nav-links">
         <a href="https://onitok.com/">Oferta</a>
+        <a href="https://get.onitok.com/">Pobierz (.deb)</a>
         <a href="{$payUrl}">Portal płatności</a>
         <a href="https://docs.onitok.com/">Dokumentacja</a>
         {$authBar}
