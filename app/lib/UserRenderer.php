@@ -1,0 +1,438 @@
+<?php
+// SPDX-License-Identifier: Apache-2.0
+declare(strict_types=1);
+
+namespace Onitok\User;
+
+/**
+ * HTML renderer for the Customer Portal (user.onitok.com).
+ */
+final class UserRenderer
+{
+    public static function h(string $v): string
+    {
+        return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    public static function render(?array $actor, array $packages, string $selectedPlan, string $csrf, array $cfg, array $orders = []): string
+    {
+        $isAuth = $actor !== null;
+        $email = $isAuth ? self::h((string)$actor['email']) : '';
+        $loginHref = '/api.php?op=auth/login' . ($selectedPlan !== '' ? '&plan=' . rawurlencode($selectedPlan) : '');
+        $payUrl = self::h((string)$cfg['pay_base_url']);
+
+        $pkgJson = json_encode($packages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
+        $ordersJson = json_encode($orders, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
+        $selectedJson = json_encode($selectedPlan, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
+        $csrfJson = json_encode($csrf, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
+
+        $authBar = $isAuth
+            ? '<span class="user-pill">' . $email . '</span> <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">Wyloguj</button>'
+            : '<a class="btn btn-primary btn-sm" href="' . self::h($loginHref) . '">Zaloguj przez PersonAuth</a>';
+
+        $preLoginBanner = '';
+        if (!$isAuth) {
+            $cards = '';
+            foreach ($packages as $p) {
+                $isSel = ($selectedPlan === $p['id']);
+                $cls = $isSel ? 'pkg-card selected' : 'pkg-card';
+                $badge = $isSel ? '<span class="tag ok">WYBRANY Z OFERTY</span>' : (!empty($p['featured']) ? '<span class="tag info">REKOMENDOWANY</span>' : '');
+                $cards .= '<div class="' . $cls . '">' . $badge
+                    . '<h3>' . self::h((string)$p['name']) . '</h3>'
+                    . '<div class="price">' . self::h((string)$p['price_label']) . ' <small>' . self::h((string)$p['unit']) . '</small></div>'
+                    . '<p>' . self::h((string)$p['sub_pl']) . '</p>'
+                    . '<a class="btn btn-primary" href="' . self::h('/api.php?op=auth/login&plan=' . rawurlencode((string)$p['id'])) . '">Zaloguj i zamów &rarr;</a>'
+                    . '</div>';
+            }
+            $preLoginBanner = <<<HTML
+      <div class="hero">
+        <div class="pill">membership-before-payment &bull; PersonAuth OTP + PKCE</div>
+        <h1>Panel klienta <span class="acc">Onitok</span></h1>
+        <p class="lead">Zaloguj się bezhasłowo kodem e-mail (PersonAuth), aby skonfigurować dane firmy / tenanta, złożyć zamówienie z wybranej oferty i opłacić je w portalu <a href="{$payUrl}">pay.onitok.com</a>.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="{$loginHref}">Zaloguj się przez PersonAuth (OTP e-mail) &rarr;</a>
+          <a class="btn btn-ghost" href="https://onitok.com/#pakiety">&larr; Wróć do oferty onitok.com</a>
+        </div>
+      </div>
+      <h2 style="margin-bottom:14px;">Pakiety zsynchronizowane na żywo z onitok.com</h2>
+      <div class="pkg-grid">{$cards}</div>
+HTML;
+        } else {
+            $preLoginBanner = <<<HTML
+      <div class="tabs">
+        <button class="tab active" data-tab="order" type="button">1. Zamów pakiet</button>
+        <button class="tab" data-tab="orders" type="button">2. Moje zamówienia (<span id="ordersCount">0</span>)</button>
+        <button class="tab" data-tab="deploy" type="button">3. Wdrożenie i licencja</button>
+      </div>
+
+      <section id="tab-order" class="tab-panel active">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Wybierz pakiet Onitok</h2>
+            <p class="sub">Ceny i opisy pochodzą bezpośrednio z <a href="https://onitok.com/">onitok.com</a>.</p>
+            <div id="pkgSelector" class="pkg-list"></div>
+          </div>
+          <div class="card">
+            <h2>Dane do faktury i wdrożenia</h2>
+            <form id="orderForm">
+              <div class="field">
+                <label for="f_tenant">Domena / identyfikator tenanta (np. firma.internal)</label>
+                <input id="f_tenant" name="tenant_slug" type="text" value="firma.internal" required>
+              </div>
+              <div class="field">
+                <label for="f_name">Nazwa firmy / nabywcy</label>
+                <input id="f_name" name="buyer_name" type="text" placeholder="Firma Sp. z o.o." required>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="f_country">Kraj (ISO)</label>
+                  <select id="f_country" name="buyer_country">
+                    <option value="PL" selected>PL — Polska (VAT 23%)</option>
+                    <option value="DE">DE — Niemcy (VAT-UE 0% / 23%)</option>
+                    <option value="NL">NL — Holandia</option>
+                    <option value="CZ">CZ — Czechy</option>
+                    <option value="US">US — Poza UE (Eksport 0%)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="f_nip">NIP / VAT-UE</label>
+                  <input id="f_nip" name="buyer_nip" type="text" placeholder="np. 5250001009 lub DE123456789">
+                </div>
+              </div>
+              <div class="field">
+                <label for="f_addr">Adres rozliczeniowy</label>
+                <input id="f_addr" name="buyer_address" type="text" placeholder="ul. Przykładowa 1, 00-001 Warszawa">
+              </div>
+              <div id="supportWrap" class="field check-row" style="display:none;">
+                <label><input id="f_support" name="add_support" type="checkbox"> Dodaj roczne wsparcie i aktualizacje (+2 400 PLN netto)</label>
+              </div>
+              <div class="totals-box" id="totalsBox"></div>
+              <div id="orderMsg" class="notice" style="display:none;"></div>
+              <div class="actions">
+                <button id="orderBtn" class="btn btn-primary" type="submit">Utwórz zamówienie i przejdź do płatności &rarr;</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-orders" class="tab-panel">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+            <h2>Moje zamówienia i płatności</h2>
+            <button id="refreshOrdersBtn" class="btn btn-ghost btn-sm" type="button">Odśwież status</button>
+          </div>
+          <div id="ordersList"></div>
+        </div>
+      </section>
+
+      <section id="tab-deploy" class="tab-panel">
+        <div class="card">
+          <h2>Poświadczenia wdrożeniowe (`onitok.entitlement/v1`) i instalacja</h2>
+          <p class="sub">Po opłaceniu zamówienia w portalu <a href="{$payUrl}">pay.onitok.com</a> tutaj pobierzesz podpisane poświadczenie oraz komendę startową CLI (<a href="https://docs.onitok.com/" target="_blank" rel="noopener">docs.onitok.com</a>).</p>
+          <div id="deployList"></div>
+        </div>
+      </section>
+HTML;
+        }
+
+        return <<<HTML
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onitok User — Panel klienta, zamówienia i licencje</title>
+  <style>
+    :root { --bg:#0B1020; --card:#121932; --border:#25335c; --text:#E2E8F0; --muted:#94A3B8; --acc:#38BDF8; --ok:#34D399; --warn:#FBBF24; --err:#F87171; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:radial-gradient(1100px 550px at 50% -10%, #192652 0%, var(--bg) 60%); color:var(--text); line-height:1.55; min-height:100vh; }
+    a { color:var(--acc); text-decoration:none; } a:hover { text-decoration:underline; }
+    header { background:#0f162d; border-bottom:1px solid var(--border); padding:14px 0; }
+    .wrap { max-width:1120px; margin:0 auto; padding:0 22px; }
+    .nav { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:1.15rem; color:var(--text); }
+    .dot { width:11px; height:11px; border-radius:50%; background:linear-gradient(135deg, var(--acc), var(--ok)); }
+    .nav-links { display:flex; align-items:center; gap:16px; font-size:0.9rem; flex-wrap:wrap; } .nav-links a { color:var(--muted); }
+    .user-pill { padding:5px 11px; border-radius:999px; background:#0d1429; border:1px solid var(--border); font-size:0.84rem; color:var(--ok); }
+    main { padding:32px 0 60px; }
+    .hero { margin-bottom:32px; }
+    .pill { display:inline-block; padding:4px 12px; border-radius:999px; border:1px solid var(--border); color:var(--acc); font-size:0.8rem; font-weight:600; margin-bottom:12px; }
+    h1 { font-size:clamp(1.7rem, 3.2vw, 2.4rem); line-height:1.18; margin-bottom:10px; }
+    h2 { font-size:1.22rem; margin-bottom:8px; }
+    .acc { color:var(--acc); }
+    .lead, .sub { color:var(--muted); font-size:0.94rem; margin-bottom:16px; }
+    .actions { display:flex; flex-wrap:wrap; gap:12px; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; padding:10px 18px; border-radius:10px; font-weight:600; font-size:0.92rem; border:1px solid transparent; cursor:pointer; }
+    .btn-sm { padding:6px 12px; font-size:0.84rem; border-radius:8px; }
+    .btn-primary { background:linear-gradient(135deg, var(--acc), #2563eb); color:#fff; }
+    .btn-ghost { background:#0e152b; color:var(--text); border-color:var(--border); }
+    .pkg-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; }
+    .pkg-card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:10px; position:relative; }
+    .pkg-card.selected { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); }
+    .pkg-card .price { font-size:1.35rem; font-weight:800; }
+    .pkg-card .price small { font-size:0.82rem; color:var(--muted); font-weight:500; }
+    .pkg-card p { color:var(--muted); font-size:0.9rem; flex:1; }
+    .tag { display:inline-block; align-self:flex-start; padding:2px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; }
+    .tag.ok { background:rgba(52,211,153,.15); color:var(--ok); border:1px solid rgba(52,211,153,.4); }
+    .tag.info { background:rgba(56,189,248,.15); color:var(--acc); border:1px solid rgba(56,189,248,.4); }
+    .tag.warn { background:rgba(251,191,36,.15); color:var(--warn); border:1px solid rgba(251,191,36,.4); }
+    .tabs { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
+    .tab { background:#0e152b; color:var(--muted); border:1px solid var(--border); padding:9px 16px; border-radius:10px; font-weight:600; cursor:pointer; }
+    .tab.active { background:var(--card); color:var(--text); border-color:var(--acc); }
+    .tab-panel { display:none; } .tab-panel.active { display:block; }
+    .grid-2 { display:grid; grid-template-columns:1fr 1.15fr; gap:20px; }
+    @media (max-width:860px) { .grid-2 { grid-template-columns:1fr; } }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:22px; }
+    .pkg-list { display:grid; gap:10px; }
+    .pkg-opt { display:flex; gap:12px; padding:13px; border:1px solid var(--border); border-radius:10px; background:#0d1429; cursor:pointer; }
+    .pkg-opt.active { border-color:var(--acc); background:#131d3b; }
+    .pkg-opt p { color:var(--muted); font-size:0.84rem; margin-top:3px; }
+    .field { margin-bottom:13px; }
+    .field-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .field label { display:block; font-size:0.83rem; color:var(--muted); margin-bottom:5px; font-weight:600; }
+    .field input, .field select { width:100%; background:#0b1020; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-size:0.92rem; }
+    .check-row label { display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text); }
+    .check-row input { width:auto; }
+    .totals-box { background:#0b1020; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin:14px 0; font-size:0.9rem; display:grid; gap:5px; }
+    .totals-box div { display:flex; justify-content:space-between; }
+    .notice { padding:12px 14px; border-radius:10px; margin-bottom:14px; font-size:0.9rem; border:1px solid var(--border); }
+    .notice.ok { background:rgba(52,211,153,.1); border-color:rgba(52,211,153,.4); }
+    .notice.err { background:rgba(248,113,113,.12); border-color:rgba(248,113,113,.4); color:#fecaca; }
+    .order-item { border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:12px; background:#0d1429; }
+    .order-top { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.83rem; word-break:break-all; }
+    pre.code { background:#090d1a; border:1px solid var(--border); border-radius:10px; padding:12px; overflow-x:auto; font-size:0.82rem; margin-top:10px; }
+    footer { border-top:1px solid var(--border); padding:22px 0; color:var(--muted); font-size:0.84rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="/"><span class="dot"></span><span>onitok <small style="color:var(--acc);font-weight:600;">user</small></span></a>
+      <nav class="nav-links">
+        <a href="https://onitok.com/">Oferta</a>
+        <a href="{$payUrl}">Portal płatności</a>
+        <a href="https://docs.onitok.com/">Dokumentacja</a>
+        {$authBar}
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="wrap">
+{$preLoginBanner}
+    </div>
+  </main>
+  <footer>
+    <div class="wrap">
+      user.onitok.com &bull; Panel Klienta Onitok &bull;
+      <a href="https://onitok.com/legal/terms.html">Regulamin</a> &bull;
+      <a href="https://onitok.com/legal/privacy.html">RODO</a> &bull;
+      <a href="{$payUrl}">pay.onitok.com</a>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var PACKAGES = {$pkgJson};
+      var ORDERS = {$ordersJson};
+      var SELECTED_PLAN = {$selectedJson};
+      var CSRF = {$csrfJson};
+      var IS_AUTH = " . ($isAuth ? 'true' : 'false') . ";
+
+      var logoutBtn = document.getElementById('logoutBtn');
+      if (logoutBtn) {
+        logoutBtn.addEventListener('click', async function () {
+          await fetch('/api.php?op=auth/logout', { method: 'POST', headers: { 'X-Onitok-User': '1', 'X-CSRF': CSRF } });
+          window.location.href = '/';
+        });
+      }
+      if (!IS_AUTH) return;
+
+      var activePlan = SELECTED_PLAN || (PACKAGES.find(function (p) { return p.featured; }) || PACKAGES[0] || {}).id || 'local-box';
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+        });
+      }
+      function fmtPln(minor) {
+        return (minor / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' PLN';
+      }
+
+      document.querySelectorAll('.tab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b === btn); });
+          document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + target); });
+        });
+      });
+
+      var pkgSelector = document.getElementById('pkgSelector');
+      var supportWrap = document.getElementById('supportWrap');
+      var supportChk = document.getElementById('f_support');
+      var countrySel = document.getElementById('f_country');
+      var nipInput = document.getElementById('f_nip');
+      var totalsBox = document.getElementById('totalsBox');
+      var orderBtn = document.getElementById('orderBtn');
+
+      function currentPkg() {
+        return PACKAGES.find(function (p) { return p.id === activePlan; }) || PACKAGES[0];
+      }
+
+      function renderPackages() {
+        pkgSelector.innerHTML = PACKAGES.map(function (p) {
+          var cls = p.id === activePlan ? 'pkg-opt active' : 'pkg-opt';
+          return '<label class="' + cls + '">'
+            + '<input type="radio" name="selected_pkg" value="' + esc(p.id) + '"' + (p.id === activePlan ? ' checked' : '') + '>'
+            + '<div><strong>' + esc(p.name) + '</strong> &middot; <strong>' + esc(p.price_label) + '</strong> <small>' + esc(p.unit) + '</small>'
+            + '<p>' + esc(p.sub_pl) + '</p></div></label>';
+        }).join('');
+        pkgSelector.querySelectorAll('input[name="selected_pkg"]').forEach(function (inp) {
+          inp.addEventListener('change', function () {
+            activePlan = inp.value;
+            renderPackages();
+            updateTotals();
+          });
+        });
+      }
+
+      function updateTotals() {
+        var pkg = currentPkg();
+        if (!pkg) return;
+        supportWrap.style.display = pkg.supports_addon_support ? 'block' : 'none';
+        if (!pkg.supports_addon_support) supportChk.checked = false;
+        if (pkg.quote_only) {
+          totalsBox.innerHTML = '<div><span>Wycena</span><strong>Indywidualna (MSP / Multi-Org)</strong></div>';
+          orderBtn.textContent = 'Wyślij zapytanie o wycenę MSP';
+          return;
+        }
+        orderBtn.textContent = 'Utwórz zamówienie i przejdź do płatności →';
+        var net = pkg.net_minor + (supportChk.checked ? pkg.support_addon_minor : 0);
+        var cc = (countrySel.value || 'PL').toUpperCase();
+        var cleanVat = (nipInput.value || '').replace(/[\s-]+/g, '').toUpperCase();
+        var bps = 2300;
+        var rule = 'PL VAT 23%';
+        if (cc !== 'PL') {
+          if (['DE', 'NL', 'CZ'].indexOf(cc) >= 0 && /^[A-Z]{2}[A-Z0-9]{6,14}$/.test(cleanVat)) {
+            bps = 0; rule = 'EU Reverse Charge 0% (VAT-UE)';
+          } else if (cc === 'US') {
+            bps = 0; rule = 'Eksport usług poza UE (0%)';
+          } else {
+            bps = 2300; rule = 'EU bez aktywnego VAT-UE (23%)';
+          }
+        }
+        var vat = Math.round(net * (bps / 10000));
+        totalsBox.innerHTML = '<div><span>Pakiet</span><strong>' + esc(pkg.name) + '</strong></div>'
+          + '<div><span>Netto</span><strong>' + fmtPln(net) + '</strong></div>'
+          + '<div><span>' + esc(rule) + '</span><strong>' + fmtPln(vat) + '</strong></div>'
+          + '<div><span>Do zapłaty brutto</span><strong>' + fmtPln(net + vat) + '</strong></div>';
+      }
+
+      function renderOrders() {
+        document.getElementById('ordersCount').textContent = String(ORDERS.length);
+        var list = document.getElementById('ordersList');
+        var deploy = document.getElementById('deployList');
+        if (!ORDERS.length) {
+          list.innerHTML = '<p class="sub">Brak zamówień. Wybierz pakiet w pierwszej zakładce.</p>';
+          deploy.innerHTML = '<p class="sub">Po opłaceniu zamówienia pojawi się tutaj podpisane poświadczenie i konfiguracja wdrożeniowa.</p>';
+          return;
+        }
+        list.innerHTML = ORDERS.map(function (o) {
+          var statusTag = o.status === 'paid'
+            ? '<span class="tag ok">' + (o.is_live ? 'OPŁACONE (LIVE)' : 'OPŁACONE (SANDBOX)') + '</span>'
+            : (o.status === 'awaiting_transfer'
+              ? '<span class="tag info">PROFORMA / PRZELEW B2B</span>'
+              : (o.status === 'quote_requested' ? '<span class="tag warn">ZAPYTANIE MSP</span>' : '<span class="tag warn">' + esc(o.status) + '</span>'));
+          var action = (o.status !== 'paid' && o.status !== 'quote_requested' && o.pay_checkout_url)
+            ? '<a class="btn btn-primary btn-sm" href="' + esc(o.pay_checkout_url) + '">Opłać w pay.onitok.com &rarr;</a>'
+            : '';
+          return '<div class="order-item">'
+            + '<div class="order-top"><div><strong>' + esc(o.plan_name) + '</strong> &middot; <span class="mono">' + esc(o.id) + '</span></div>' + statusTag + '</div>'
+            + '<div class="sub" style="margin-bottom:8px;">Tenant: <span class="mono">' + esc(o.tenant_slug) + '</span> &bull; Nabywca: ' + esc(o.buyer_name) + ' &bull; Brutto: <strong>' + fmtPln(Number(o.gross_minor || 0)) + '</strong>'
+            + (o.payment_reference ? ' &bull; Ref: <span class="mono">' + esc(o.payment_reference) + '</span>' : '') + '</div>'
+            + '<div class="actions">' + action + '</div>'
+            + '</div>';
+        }).join('');
+
+        var paid = ORDERS.filter(function (o) { return o.status === 'paid' && o.entitlement_json; });
+        if (!paid.length) {
+          deploy.innerHTML = '<p class="sub">Brak opłaconych wdrożeń. Dokończ płatność w zakładce „Moje zamówienia”.</p>';
+        } else {
+          deploy.innerHTML = paid.map(function (o) {
+            return '<div class="order-item">'
+              + '<div class="order-top"><strong>' + esc(o.plan_name) + ' (' + esc(o.tenant_slug) + ')</strong><span class="tag ok">ENTITLEMENT READY</span></div>'
+              + '<div class="sub">SHA-256: <span class="mono">' + esc(o.entitlement_sha256) + '</span></div>'
+              + '<div class="actions"><a class="btn btn-ghost btn-sm" href="/api.php?op=orders/entitlement&id=' + encodeURIComponent(o.id) + '">Pobierz entitlement JSON</a></div>'
+              + '<pre class="code">onitok-cli init --domain ' + esc(o.tenant_slug) + ' --ingress-port 443\ncd local-box &amp;&amp; docker compose up -d</pre>'
+              + '</div>';
+          }).join('');
+        }
+      }
+
+      supportChk.addEventListener('change', updateTotals);
+      countrySel.addEventListener('change', updateTotals);
+      nipInput.addEventListener('input', updateTotals);
+      renderPackages();
+      updateTotals();
+      renderOrders();
+
+      var params = new URLSearchParams(window.location.search);
+      if (params.get('order') || params.get('pay_status')) {
+        document.querySelector('[data-tab="orders"]').click();
+      }
+
+      document.getElementById('orderForm').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var msg = document.getElementById('orderMsg');
+        msg.style.display = 'none';
+        orderBtn.disabled = true;
+        var fd = new FormData(ev.target);
+        try {
+          var res = await fetch('/api.php?op=orders/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Onitok-User': '1', 'X-CSRF': CSRF },
+            body: JSON.stringify({
+              plan_id: activePlan,
+              tenant_slug: fd.get('tenant_slug'),
+              buyer_name: fd.get('buyer_name'),
+              buyer_country: fd.get('buyer_country'),
+              buyer_nip: fd.get('buyer_nip'),
+              buyer_address: fd.get('buyer_address'),
+              add_support: supportChk.checked
+            })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || ('Błąd HTTP ' + res.status));
+          if (data.checkout_url) {
+            window.location.href = data.checkout_url;
+            return;
+          }
+          msg.className = 'notice ok';
+          msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
+          msg.style.display = 'block';
+          ORDERS.unshift(data.order);
+          renderOrders();
+        } catch (e) {
+          msg.className = 'notice err';
+          msg.textContent = e.message;
+          msg.style.display = 'block';
+        } finally {
+          orderBtn.disabled = false;
+        }
+      });
+
+      document.getElementById('refreshOrdersBtn').addEventListener('click', async function () {
+        var res = await fetch('/api.php?op=orders&sync=1', { headers: { 'X-Onitok-User': '1' } });
+        var data = await res.json();
+        if (data && data.ok) {
+          ORDERS = data.items || [];
+          renderOrders();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+HTML;
+    }
+}
