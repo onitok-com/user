@@ -42,15 +42,15 @@ try {
     $vatDe = UserCatalog::computeVat(890000, 'DE', 'DE123456789');
     assertUser($vatDe['vat_bps'] === 0 && $vatDe['gross_minor'] === 890000, 'DE VAT-UE 0% reverse charge');
 
-    // 2. Live versions.json catalog sync test
+    // 2. Live versions.json catalog sync test (One 199 PLN/m + Multi 499 PLN/m + auto hardware-only)
     $versionsFile = $tmp . '/versions.json';
     file_put_contents($versionsFile, json_encode([
         'versions' => [[
             'revision' => 2,
             'profile' => [
                 'packages' => [
-                    ['id' => 'local-box', 'name' => 'Local Box Test', 'sub_pl' => 'Test sub', 'price' => '9 900 PLN', 'unit' => '/ kpl', 'featured' => true, 'enabled' => true],
-                    ['id' => 'msp', 'name' => 'MSP', 'sub_pl' => 'Custom', 'price' => 'Indywidualnie', 'unit' => '/ tenant', 'featured' => false, 'enabled' => true],
+                    ['id' => 'one', 'name' => 'Onitok One', 'sub_pl' => '1 organizacja', 'price' => '199 PLN', 'unit' => '/ mies.', 'featured' => false, 'enabled' => true],
+                    ['id' => 'multi', 'name' => 'Onitok Multi (Mesh)', 'sub_pl' => 'Wiele organizacji + mesh', 'price' => '499 PLN', 'unit' => '/ mies.', 'featured' => true, 'enabled' => true],
                 ],
             ],
         ]],
@@ -180,7 +180,7 @@ PHP);
 
     $cfg = UserConfig::load();
     $pkgs = UserCatalog::packages($cfg);
-    assertUser(count($pkgs) === 2 && $pkgs[0]['net_minor'] === 990000, 'synced 9 900 PLN from versions.json');
+    assertUser(count($pkgs) === 3 && $pkgs[0]['id'] === 'one' && $pkgs[0]['net_minor'] === 19900 && $pkgs[1]['id'] === 'multi' && $pkgs[1]['net_minor'] === 49900 && $pkgs[2]['id'] === 'hardware-only', 'synced One (199 PLN/m), Multi (499 PLN/m) and hardware-only');
 
     // 3. Start both HTTP servers (onitok-com/pay + onitok-com/user)
     $pidPay = (int)trim((string)shell_exec(sprintf(
@@ -216,7 +216,7 @@ PHP);
 
         $catRaw = @file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=catalog");
         $cat = is_string($catRaw) ? json_decode($catRaw, true) : null;
-        assertUser(is_array($cat) && ($cat['packages'][0]['net_minor'] ?? 0) === 990000, 'HTTP catalog matches versions.json');
+        assertUser(is_array($cat) && ($cat['packages'][0]['net_minor'] ?? 0) === 19900 && ($cat['packages'][1]['net_minor'] ?? 0) === 49900, 'HTTP catalog matches One 199 PLN/m & Multi 499 PLN/m');
 
         // 4b. Live HTTP company/lookup tests (PL NIP + SQLite cache + VIES 503 fallback + DE RODO + KRS + 422)
         $l1 = json_decode((string)@file_get_contents("http://127.0.0.1:{$userPort}/api.php?op=company/lookup&nip=525-234-40-78"), true);
@@ -270,7 +270,7 @@ PHP);
             'buyer_nip' => '5250001009',
             'buyer_address' => 'Warszawa 1',
         ]);
-        assertUser($order['gross_minor'] === 1217700 && $order['status'] === 'created', 'order created with 23% VAT');
+        assertUser($order['gross_minor'] === 24477 && $order['status'] === 'created', 'order created with 23% VAT (199 PLN netto -> 244.77 PLN brutto)');
 
         $payResp = PayClient::createSession($cfg, [
             'external_order_id' => $order['id'],
@@ -332,10 +332,10 @@ PHP);
         assertUser((int)$hwOrder['hardware_net_minor'] === 320000 && (int)$hwOrder['shipping_net_minor'] === 4900 && (int)$hwOrder['gross_minor'] === 324900 && $hwOrder['shipping_status'] === 'awaiting_payment', 'Hardware-only EU reverse-charge order calculates shipping & 0% VAT');
 
         // XSS & UI autocomplete check in renderer
-        $html = UserRenderer::render(null, $pkgs, 'local-box', 'csrf', $cfg);
-        assertUser(str_contains($html, 'WYBRANY Z OFERTY') && str_contains($html, 'auth/login&amp;plan=local-box'), 'Pre-login page highlights selected plan');
+        $html = UserRenderer::render(null, $pkgs, 'one', 'csrf', $cfg);
+        assertUser(str_contains($html, 'WYBRANY Z OFERTY') && str_contains($html, 'auth/login&amp;plan=one'), 'Pre-login page highlights selected plan');
         assertUser(str_contains($html, 'var IS_AUTH = false;'), 'Pre-login page emits valid boolean IS_AUTH = false');
-        $authHtml = UserRenderer::render($actor, $pkgs, 'local-box', 'csrf', $cfg, [$paidOrder]);
+        $authHtml = UserRenderer::render($actor, $pkgs, 'one', 'csrf', $cfg, [$paidOrder]);
         assertUser(str_contains($authHtml, 'id="lookupNipBtn"') && str_contains($authHtml, 'id="nipStatus"') && str_contains($authHtml, 'IE — Irlandia'), 'Authenticated UI includes NIP lookup button, status, and full EU country list');
         assertUser(str_contains($authHtml, 'id="hwSelector"') && str_contains($authHtml, 'nano.onitok.net') && str_contains($authHtml, 'id="shippingWrap"') && str_contains($authHtml, 'data-goto-deploy'), 'Authenticated UI includes onitok.net hardware selector, shipping section, and deploy CTA');
         assertUser(str_contains($authHtml, '/client/payment-form.js') && str_contains($authHtml, 'PrototypowaniePaymentForm.bindExisting'), 'Authenticated UI loads central thin client payment-form.js');

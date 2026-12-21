@@ -45,7 +45,7 @@ echo "=== 5. Verifying live HTTPS https://user.onitok.com/ ==="
 curl -4 --max-time 10 -sfI https://user.onitok.com/ | head -n 6
 curl -4 --max-time 10 -sf https://user.onitok.com/api.php?op=healthz
 echo ""
-curl -4 --max-time 10 -sf https://user.onitok.com/api.php?op=catalog | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and len(d['packages'])>=4; print('catalog plans:', [p['id'] for p in d['packages']])"
+curl -4 --max-time 10 -sf https://user.onitok.com/api.php?op=catalog | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['ok'] and len(d['packages'])>=3; print('catalog plans:', [p['id'] for p in d['packages']])"
 UNAUTH_CODE="$(curl -4 --max-time 10 -so /dev/null -w '%{http_code}' https://user.onitok.com/api.php?op=orders)"
 test "${UNAUTH_CODE}" = "401"
 echo "unauth /api.php?op=orders -> HTTP ${UNAUTH_CODE}"

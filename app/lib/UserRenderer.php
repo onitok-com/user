@@ -356,6 +356,14 @@ HTML;
       var shipPhoneIn = document.getElementById('f_ship_phone');
       var hwQty = {};
       HARDWARE_DEVICES.forEach(function (d) { hwQty[d.id] = 0; });
+      (function () {
+        var qs = new URLSearchParams(window.location.search);
+        var devParam = (qs.get('device') || '').trim();
+        var qtyParam = Math.max(1, Math.min(50, Number(qs.get('qty') || 1) || 1));
+        if (devParam && Object.prototype.hasOwnProperty.call(hwQty, devParam)) {
+          hwQty[devParam] = qtyParam;
+        }
+      })();
       var countrySel = document.getElementById('f_country');
       var nipInput = document.getElementById('f_nip');
       var nameInput = document.getElementById('f_name');
