@@ -192,8 +192,34 @@ final class UserCatalog
                 }
             }
         }
-        if (!is_array($rawPackages) || $rawPackages === []) {
+        $hasSubscriptionModel = false;
+        if (is_array($rawPackages)) {
+            foreach ($rawPackages as $rp) {
+                $rid = (string)($rp['id'] ?? '');
+                if ($rid === 'one' || $rid === 'multi') {
+                    $hasSubscriptionModel = true;
+                    break;
+                }
+            }
+        }
+        if (!is_array($rawPackages) || $rawPackages === [] || !$hasSubscriptionModel) {
             $rawPackages = self::defaultPackages();
+        } else {
+            $hasHwOnly = false;
+            foreach ($rawPackages as $rp) {
+                if ((string)($rp['id'] ?? '') === 'hardware-only') {
+                    $hasHwOnly = true;
+                    break;
+                }
+            }
+            if (!$hasHwOnly) {
+                foreach (self::defaultPackages() as $dp) {
+                    if ($dp['id'] === 'hardware-only') {
+                        $rawPackages[] = $dp;
+                        break;
+                    }
+                }
+            }
         }
 
         $out = [];
