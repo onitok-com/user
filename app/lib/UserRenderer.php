@@ -25,6 +25,7 @@ final class UserRenderer
         $ordersJson = json_encode($orders, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
         $selectedJson = json_encode($selectedPlan, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
         $csrfJson = json_encode($csrf, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
+        $isAuthJson = $isAuth ? 'true' : 'false';
 
         $authBar = $isAuth
             ? '<span class="user-pill">' . $email . '</span> <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">Wyloguj</button>'
@@ -275,7 +276,7 @@ HTML;
       var ORDERS = {$ordersJson};
       var SELECTED_PLAN = {$selectedJson};
       var CSRF = {$csrfJson};
-      var IS_AUTH = " . ($isAuth ? 'true' : 'false') . ";
+      var IS_AUTH = {$isAuthJson};
 
       var logoutBtn = document.getElementById('logoutBtn');
       if (logoutBtn) {
@@ -488,7 +489,7 @@ HTML;
               + '<div class="order-top"><strong>' + esc(o.plan_name) + ' (' + esc(o.tenant_slug) + ')</strong><span class="tag ok">ENTITLEMENT READY</span></div>'
               + '<div class="sub">SHA-256: <span class="mono">' + esc(o.entitlement_sha256) + '</span></div>'
               + '<div class="actions"><a class="btn btn-ghost btn-sm" href="/api.php?op=orders/entitlement&id=' + encodeURIComponent(o.id) + '">Pobierz entitlement JSON</a></div>'
-              + '<pre class="code">onitok-cli init --domain ' + esc(o.tenant_slug) + ' --ingress-port 443\ncd local-box &amp;&amp; docker compose up -d</pre>'
+              + '<pre class="code">onitok-cli init --domain ' + esc(o.tenant_slug) + ' --ingress-port 443\\ncd local-box &amp;&amp; docker compose up -d</pre>'
               + '</div>';
           }).join('');
         }

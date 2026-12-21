@@ -319,8 +319,19 @@ PHP);
         // XSS & UI autocomplete check in renderer
         $html = UserRenderer::render(null, $pkgs, 'local-box', 'csrf', $cfg);
         assertUser(str_contains($html, 'WYBRANY Z OFERTY') && str_contains($html, 'auth/login&amp;plan=local-box'), 'Pre-login page highlights selected plan');
+        assertUser(str_contains($html, 'var IS_AUTH = false;'), 'Pre-login page emits valid boolean IS_AUTH = false');
         $authHtml = UserRenderer::render($actor, $pkgs, 'local-box', 'csrf', $cfg, [$paidOrder]);
         assertUser(str_contains($authHtml, 'id="lookupNipBtn"') && str_contains($authHtml, 'id="nipStatus"') && str_contains($authHtml, 'IE — Irlandia'), 'Authenticated UI includes NIP lookup button, status, and full EU country list');
+        assertUser(str_contains($authHtml, 'var IS_AUTH = true;'), 'Authenticated page emits valid boolean IS_AUTH = true');
+        foreach (['unauth' => $html, 'auth' => $authHtml] as $label => $doc) {
+            assertUser(preg_match('/<script>(.*?)<\/script>/s', $doc, $sm) === 1, "Renderer {$label} contains script block");
+            $jsFile = $tmp . "/render_{$label}.js";
+            file_put_contents($jsFile, $sm[1]);
+            if (trim((string)shell_exec('command -v node 2>/dev/null')) !== '') {
+                exec('node --check ' . escapeshellarg($jsFile) . ' 2>&1', $nodeOut, $nodeRc);
+                assertUser($nodeRc === 0, "Renderer {$label} inline JS passes node --check: " . implode(' ', $nodeOut));
+            }
+        }
     } finally {
         if ($pidMock > 0) {
             shell_exec("kill {$pidMock} 2>/dev/null || true");
