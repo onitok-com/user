@@ -142,7 +142,7 @@ SQL);
         }
 
         $quoteOnly = !empty($pkg['quote_only']) && !$hasHardware;
-        $swNetMinor = $quoteOnly ? 0 : (int)$pkg['net_minor'] + ($addSupport ? (int)$pkg['support_addon_minor'] : 0);
+        $swNetMinor = $quoteOnly ? 0 : (int)($pkg['net_minor'] ?? 0) + ($addSupport ? (int)($pkg['support_addon_minor'] ?? 0) : 0);
         $hwNetMinor = (int)$hwResolved['hardware_net_minor'];
         $shippingNetMinor = UserCatalog::computeShippingMinor($buyerCountry, $hasHardware);
         $netMinor = $swNetMinor + $hwNetMinor + $shippingNetMinor;
