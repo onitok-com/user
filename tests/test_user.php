@@ -316,12 +316,28 @@ PHP);
         $ent = json_decode((string)$paidOrder['entitlement_json'], true);
         assertUser(($ent['schema'] ?? '') === 'onitok.entitlement/v1' && $ent['is_live'] === false && !empty($ent['hmac_sha256']), 'Entitlement JSON valid');
 
+        // 6b. Hardware devices + shipping order tests (nano 300 + pi 900 + orin 2900)
+        $hwCheck = UserCatalog::resolveHardwareOrder(['nano-onitok-net' => 2, 'pi-onitok-net' => 1, 'orin-onitok-net' => 1]);
+        assertUser($hwCheck['has_hardware'] === true && $hwCheck['hardware_net_minor'] === 440000, 'Hardware math: 2*300 + 900 + 2900 = 4400 PLN netto');
+        assertUser(UserCatalog::computeShippingMinor('PL', true) === 0 && UserCatalog::computeShippingMinor('DE', true) === 4900, 'Shipping: PL=0, DE=49 PLN netto');
+        $hwOrder = $store->createOrder($actor, UserCatalog::defaultPackages()[2], [
+            'buyer_name' => 'Firma Sp. z o.o.',
+            'buyer_country' => 'DE',
+            'buyer_nip' => 'DE123456789',
+            'buyer_address' => 'Berlin 1',
+            'hardware_items' => ['nano-onitok-net' => 1, 'orin-onitok-net' => 1],
+            'shipping_same_as_billing' => true,
+            'shipping_phone' => '+48 600 100 200',
+        ]);
+        assertUser((int)$hwOrder['hardware_net_minor'] === 320000 && (int)$hwOrder['shipping_net_minor'] === 4900 && (int)$hwOrder['gross_minor'] === 324900 && $hwOrder['shipping_status'] === 'awaiting_payment', 'Hardware-only EU reverse-charge order calculates shipping & 0% VAT');
+
         // XSS & UI autocomplete check in renderer
         $html = UserRenderer::render(null, $pkgs, 'local-box', 'csrf', $cfg);
         assertUser(str_contains($html, 'WYBRANY Z OFERTY') && str_contains($html, 'auth/login&amp;plan=local-box'), 'Pre-login page highlights selected plan');
         assertUser(str_contains($html, 'var IS_AUTH = false;'), 'Pre-login page emits valid boolean IS_AUTH = false');
         $authHtml = UserRenderer::render($actor, $pkgs, 'local-box', 'csrf', $cfg, [$paidOrder]);
         assertUser(str_contains($authHtml, 'id="lookupNipBtn"') && str_contains($authHtml, 'id="nipStatus"') && str_contains($authHtml, 'IE — Irlandia'), 'Authenticated UI includes NIP lookup button, status, and full EU country list');
+        assertUser(str_contains($authHtml, 'id="hwSelector"') && str_contains($authHtml, 'nano.onitok.net') && str_contains($authHtml, 'id="shippingWrap"') && str_contains($authHtml, 'data-goto-deploy'), 'Authenticated UI includes onitok.net hardware selector, shipping section, and deploy CTA');
         assertUser(str_contains($authHtml, '/client/payment-form.js') && str_contains($authHtml, 'PrototypowaniePaymentForm.bindExisting'), 'Authenticated UI loads central thin client payment-form.js');
         assertUser(str_contains($authHtml, 'var IS_AUTH = true;'), 'Authenticated page emits valid boolean IS_AUTH = true');
         foreach (['unauth' => $html, 'auth' => $authHtml] as $label => $doc) {

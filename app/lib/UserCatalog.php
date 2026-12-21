@@ -16,15 +16,130 @@ final class UserCatalog
     ];
 
     public const SUPPORT_ADDON_MINOR = 240000; // 2 400 PLN netto
+    public const SHIPPING_PL_MINOR = 0;        // Darmowa dostawa w PL
+    public const SHIPPING_EU_MINOR = 4900;     // 49 PLN netto kurier UE
+    public const SHIPPING_GLOBAL_MINOR = 9900; // 99 PLN netto poza UE
 
     public static function defaultPackages(): array
     {
         return [
-            ['id' => 'start', 'name' => 'Start (VM / Docker)', 'sub_pl' => 'Dla firm 10–200 osób z własnym serwerem Linux / Proxmox / ESXi.', 'price' => '4 900 PLN', 'unit' => '/ setup', 'featured' => false, 'enabled' => true],
-            ['id' => 'local-box', 'name' => 'Local Box (Appliance)', 'sub_pl' => 'Gotowe pudełko sprzętowe (mini-PC) — wpinasz kablem w istniejący router.', 'price' => '8 900 PLN', 'unit' => '/ komplet', 'featured' => true, 'enabled' => true],
-            ['id' => 'autonomous-pro', 'name' => 'Autonomous Pro', 'sub_pl' => 'Dla zespołów automatyzujących ERP/CRM przez lokalne agenty AI.', 'price' => '16 900 PLN', 'unit' => '/ wdrożenie', 'featured' => false, 'enabled' => true],
-            ['id' => 'msp', 'name' => 'Multi-Org / MSP', 'sub_pl' => 'Dla software house’ów, grup kapitałowych i integratorów IT.', 'price' => 'Indywidualnie', 'unit' => '/ per tenant', 'featured' => false, 'enabled' => true],
+            [
+                'id' => 'one',
+                'name' => 'Onitok One',
+                'sub_pl' => 'Subskrypcja oprogramowania dla 1 organizacji (tenant) — natychmiastowe pobranie i wdrożenie w sieci lokalnej.',
+                'price' => '199 PLN',
+                'unit' => '/ mies.',
+                'mode' => 'subscription',
+                'interval' => 'month',
+                'kind' => 'software',
+                'featured' => false,
+                'enabled' => true,
+            ],
+            [
+                'id' => 'multi',
+                'name' => 'Onitok Multi (Mesh)',
+                'sub_pl' => 'Subskrypcja dla wielu organizacji — łączenie wielu urządzeń onitok.net w szyfrowany mesh pomiędzy organizacjami i klientami.',
+                'price' => '499 PLN',
+                'unit' => '/ mies.',
+                'mode' => 'subscription',
+                'interval' => 'month',
+                'kind' => 'software',
+                'featured' => true,
+                'enabled' => true,
+            ],
+            [
+                'id' => 'hardware-only',
+                'name' => 'Same urządzenia onitok.net',
+                'sub_pl' => 'Zakup samych urządzeń sieciowych (nano / pi / orin) z wysyłką — bez nowej subskrypcji oprogramowania.',
+                'price' => '0 PLN',
+                'unit' => '+ sprzęt',
+                'mode' => 'payment',
+                'interval' => 'one_time',
+                'kind' => 'hardware_only',
+                'featured' => false,
+                'enabled' => true,
+            ],
         ];
+    }
+
+    public static function hardwareDevices(): array
+    {
+        return [
+            [
+                'id' => 'nano-onitok-net',
+                'domain' => 'nano.onitok.net',
+                'name' => 'nano.onitok.net (ESP32)',
+                'sub_pl' => 'Kompaktowy węzeł sieci onitok.net na ESP32 — lokalny dostęp i mostek sieciowy.',
+                'net_minor' => 30000,
+                'price_label' => '300 PLN',
+                'currency' => 'PLN',
+                'requires_shipping' => true,
+            ],
+            [
+                'id' => 'pi-onitok-net',
+                'domain' => 'pi.onitok.net',
+                'name' => 'pi.onitok.net (Raspberry Pi)',
+                'sub_pl' => 'Wydajny węzeł biurowy onitok.net na Raspberry Pi — PersonAuth, Vault i mesh dla zespołu.',
+                'net_minor' => 90000,
+                'price_label' => '900 PLN',
+                'currency' => 'PLN',
+                'requires_shipping' => true,
+            ],
+            [
+                'id' => 'orin-onitok-net',
+                'domain' => 'orin.onitok.net',
+                'name' => 'orin.onitok.net (Jetson Orin)',
+                'sub_pl' => 'Węzeł AI/GPU onitok.net na Jetson Orin — lokalne modele LLM i pełna automatyzacja w sieci firmy.',
+                'net_minor' => 290000,
+                'price_label' => '2 900 PLN',
+                'currency' => 'PLN',
+                'requires_shipping' => true,
+            ],
+        ];
+    }
+
+    public static function computeShippingMinor(string $country, bool $hasHardware): int
+    {
+        if (!$hasHardware) {
+            return 0;
+        }
+        $cc = strtoupper(trim($country));
+        if ($cc === '' || $cc === 'PL') {
+            return self::SHIPPING_PL_MINOR;
+        }
+        if (in_array($cc, self::EU_COUNTRIES, true)) {
+            return self::SHIPPING_EU_MINOR;
+        }
+        return self::SHIPPING_GLOBAL_MINOR;
+    }
+
+    public static function resolveHardwareOrder(array $rawQuantities): array
+    {
+        $byId = [];
+        foreach (self::hardwareDevices() as $dev) {
+            $byId[$dev['id']] = $dev;
+        }
+        $items = [];
+        $totalNet = 0;
+        foreach ($rawQuantities as $devId => $qtyRaw) {
+            $id = (string)$devId;
+            $qty = max(0, min(50, (int)$qtyRaw));
+            if ($qty <= 0 || !isset($byId[$id])) {
+                continue;
+            }
+            $dev = $byId[$id];
+            $lineNet = (int)$dev['net_minor'] * $qty;
+            $totalNet += $lineNet;
+            $items[] = [
+                'id' => $dev['id'],
+                'domain' => $dev['domain'],
+                'name' => $dev['name'],
+                'qty' => $qty,
+                'unit_net_minor' => (int)$dev['net_minor'],
+                'line_net_minor' => $lineNet,
+            ];
+        }
+        return ['items' => $items, 'hardware_net_minor' => $totalNet, 'has_hardware' => $items !== []];
     }
 
     public static function parsePlnMinor(string $priceLabel): ?int
@@ -91,16 +206,20 @@ final class UserCatalog
                 continue;
             }
             $priceStr = (string)($pkg['price'] ?? '');
-            $netMinor = self::parsePlnMinor($priceStr);
+            $isHardwareOnly = ($id === 'hardware-only') || (($pkg['kind'] ?? '') === 'hardware_only');
+            $netMinor = $isHardwareOnly ? 0 : self::parsePlnMinor($priceStr);
             $out[] = [
                 'id' => $id,
                 'name' => (string)($pkg['name'] ?? $id),
                 'sub_pl' => (string)($pkg['sub_pl'] ?? ''),
                 'price_label' => $priceStr,
                 'unit' => (string)($pkg['unit'] ?? ''),
+                'mode' => (string)($pkg['mode'] ?? (($id === 'one' || $id === 'multi') ? 'subscription' : 'payment')),
+                'interval' => (string)($pkg['interval'] ?? (($id === 'one' || $id === 'multi') ? 'month' : 'one_time')),
+                'kind' => (string)($pkg['kind'] ?? ($isHardwareOnly ? 'hardware_only' : 'software')),
                 'featured' => !empty($pkg['featured']),
                 'net_minor' => $netMinor ?? 0,
-                'quote_only' => $netMinor === null,
+                'quote_only' => !$isHardwareOnly && $netMinor === null,
                 'currency' => 'PLN',
                 'supports_addon_support' => $id === 'start',
                 'support_addon_minor' => $id === 'start' ? self::SUPPORT_ADDON_MINOR : 0,

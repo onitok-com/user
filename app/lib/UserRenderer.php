@@ -22,6 +22,7 @@ final class UserRenderer
         $payUrl = self::h((string)$cfg['pay_base_url']);
 
         $pkgJson = json_encode($packages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
+        $hwJson = json_encode(UserCatalog::hardwareDevices(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
         $ordersJson = json_encode($orders, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
         $selectedJson = json_encode($selectedPlan, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
         $csrfJson = json_encode($csrf, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
@@ -74,9 +75,12 @@ HTML;
       <section id="tab-order" class="tab-panel active">
         <div class="grid-2">
           <div class="card">
-            <h2>Wybierz pakiet Onitok</h2>
-            <p class="sub">Ceny i opisy pochodzą bezpośrednio z <a href="https://onitok.com/">onitok.com</a>.</p>
+            <h2>1. Subskrypcja oprogramowania Onitok</h2>
+            <p class="sub">Oprogramowanie do pobrania (1 organizacja lub mesh dla wielu organizacji). Ceny zsynchronizowane z <a href="https://onitok.com/">onitok.com</a>.</p>
             <div id="pkgSelector" class="pkg-list"></div>
+            <h2 style="margin-top:24px;">2. Urządzenia sieciowe <span class="acc">onitok.net</span> (z przesyłką)</h2>
+            <p class="sub">Opcjonalnie dobierz urządzenia tworzące lokalną sieć <code>onitok.net</code> (można też kupić same urządzenia). Dostawa w PL: <strong>0 PLN</strong>, UE: 49 PLN netto.</p>
+            <div id="hwSelector" class="pkg-list"></div>
           </div>
           <div class="card">
             <h2>Dane do faktury i wdrożenia</h2>
@@ -139,6 +143,26 @@ HTML;
               </div>
               <div id="supportWrap" class="field check-row" style="display:none;">
                 <label><input id="f_support" name="add_support" type="checkbox"> Dodaj roczne wsparcie i aktualizacje (+2 400 PLN netto)</label>
+              </div>
+              <div id="shippingWrap" class="ship-box" style="display:none;">
+                <h3>Dane do przesyłki urządzeń onitok.net</h3>
+                <div class="field check-row">
+                  <label><input id="f_ship_same" name="shipping_same_as_billing" type="checkbox" checked> Adres dostawy taki sam jak adres rozliczeniowy</label>
+                </div>
+                <div id="shippingCustomFields" style="display:none;">
+                  <div class="field">
+                    <label for="f_ship_recipient">Odbiorca przesyłki</label>
+                    <input id="f_ship_recipient" name="shipping_recipient" type="text" placeholder="Imię i nazwisko lub firma">
+                  </div>
+                  <div class="field">
+                    <label for="f_ship_addr">Adres dostawy (ulica, kod, miasto)</label>
+                    <input id="f_ship_addr" name="shipping_address" type="text" placeholder="ul. Przykładowa 1, 00-001 Warszawa">
+                  </div>
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label for="f_ship_phone">Telefon kontaktowy dla kuriera</label>
+                  <input id="f_ship_phone" name="shipping_phone" type="tel" placeholder="+48 600 000 000">
+                </div>
               </div>
               <div class="totals-box" id="totalsBox"></div>
               <div id="orderMsg" class="notice" style="display:none;"></div>
@@ -237,6 +261,13 @@ HTML;
     .lookup-status.loading { color:var(--acc); border-color:rgba(56,189,248,.4); background:rgba(56,189,248,.08); }
     .check-row label { display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text); }
     .check-row input { width:auto; }
+    .hw-opt { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px; border:1px solid var(--border); border-radius:10px; background:#0d1429; }
+    .hw-opt.active { border-color:var(--ok); background:#102235; }
+    .hw-opt p { color:var(--muted); font-size:0.84rem; margin-top:4px; }
+    .hw-qty { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+    .hw-qty input { width:62px; text-align:center; background:#0b1020; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 6px; font-size:0.92rem; }
+    .ship-box { background:#0d1429; border:1px solid var(--border); border-radius:12px; padding:16px; margin:16px 0; }
+    .ship-box h3 { font-size:0.95rem; margin-bottom:12px; color:var(--acc); }
     .totals-box { background:#0b1020; border:1px solid var(--border); border-radius:10px; padding:16px 18px; margin:18px 0; font-size:0.94rem; display:grid; gap:8px; }
     .totals-box div { display:flex; justify-content:space-between; }
     .notice { padding:12px 14px; border-radius:10px; margin-bottom:14px; font-size:0.9rem; border:1px solid var(--border); }
@@ -279,6 +310,7 @@ HTML;
   <script>
     (function () {
       var PACKAGES = {$pkgJson};
+      var HARDWARE_DEVICES = {$hwJson};
       var ORDERS = {$ordersJson};
       var SELECTED_PLAN = {$selectedJson};
       var CSRF = {$csrfJson};
@@ -313,8 +345,17 @@ HTML;
       });
 
       var pkgSelector = document.getElementById('pkgSelector');
+      var hwSelector = document.getElementById('hwSelector');
       var supportWrap = document.getElementById('supportWrap');
       var supportChk = document.getElementById('f_support');
+      var shippingWrap = document.getElementById('shippingWrap');
+      var shipSameChk = document.getElementById('f_ship_same');
+      var shippingCustomFields = document.getElementById('shippingCustomFields');
+      var shipRecipientIn = document.getElementById('f_ship_recipient');
+      var shipAddrIn = document.getElementById('f_ship_addr');
+      var shipPhoneIn = document.getElementById('f_ship_phone');
+      var hwQty = {};
+      HARDWARE_DEVICES.forEach(function (d) { hwQty[d.id] = 0; });
       var countrySel = document.getElementById('f_country');
       var nipInput = document.getElementById('f_nip');
       var nameInput = document.getElementById('f_name');
@@ -428,19 +469,78 @@ HTML;
         });
       }
 
+      function renderHardware() {
+        if (!hwSelector) return;
+        hwSelector.innerHTML = HARDWARE_DEVICES.map(function (d) {
+          var q = Number(hwQty[d.id] || 0);
+          return '<div class="hw-opt' + (q > 0 ? ' active' : '') + '">'
+            + '<div><strong>' + esc(d.name) + '</strong> &middot; <strong>' + esc(d.price_label) + '</strong> <small>netto / szt.</small>'
+            + '<p>' + esc(d.sub_pl) + '</p></div>'
+            + '<div class="hw-qty">'
+            + '<button type="button" class="btn btn-ghost btn-sm" data-hw-dec="' + esc(d.id) + '">&minus;</button>'
+            + '<input type="number" min="0" max="50" value="' + q + '" data-hw-in="' + esc(d.id) + '" aria-label="Ilość ' + esc(d.name) + '">'
+            + '<button type="button" class="btn btn-ghost btn-sm" data-hw-inc="' + esc(d.id) + '">+</button>'
+            + '</div></div>';
+        }).join('');
+        hwSelector.querySelectorAll('[data-hw-dec]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-hw-dec');
+            hwQty[id] = Math.max(0, Number(hwQty[id] || 0) - 1);
+            renderHardware();
+            updateTotals();
+          });
+        });
+        hwSelector.querySelectorAll('[data-hw-inc]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-hw-inc');
+            hwQty[id] = Math.min(50, Number(hwQty[id] || 0) + 1);
+            renderHardware();
+            updateTotals();
+          });
+        });
+        hwSelector.querySelectorAll('[data-hw-in]').forEach(function (inp) {
+          inp.addEventListener('change', function () {
+            var id = inp.getAttribute('data-hw-in');
+            hwQty[id] = Math.max(0, Math.min(50, Number(inp.value || 0)));
+            renderHardware();
+            updateTotals();
+          });
+        });
+      }
+
+      function computeHardwareNet() {
+        var sum = 0;
+        var count = 0;
+        HARDWARE_DEVICES.forEach(function (d) {
+          var q = Number(hwQty[d.id] || 0);
+          if (q > 0) {
+            sum += q * Number(d.net_minor || 0);
+            count += q;
+          }
+        });
+        return { net: sum, count: count };
+      }
+
       function updateTotals() {
         var pkg = currentPkg();
         if (!pkg) return;
         supportWrap.style.display = pkg.supports_addon_support ? 'block' : 'none';
         if (!pkg.supports_addon_support) supportChk.checked = false;
-        if (pkg.quote_only) {
+        var hw = computeHardwareNet();
+        if (shippingWrap) shippingWrap.style.display = hw.count > 0 ? 'block' : 'none';
+        if (shippingCustomFields && shipSameChk) {
+          shippingCustomFields.style.display = shipSameChk.checked ? 'none' : 'block';
+        }
+        if (pkg.quote_only && hw.count === 0) {
           totalsBox.innerHTML = '<div><span>Wycena</span><strong>Indywidualna (MSP / Multi-Org)</strong></div>';
           orderBtn.textContent = 'Wyślij zapytanie o wycenę MSP';
           return;
         }
         orderBtn.textContent = 'Utwórz zamówienie i przejdź do płatności →';
-        var net = pkg.net_minor + (supportChk.checked ? pkg.support_addon_minor : 0);
+        var swNet = pkg.quote_only ? 0 : (pkg.net_minor + (supportChk.checked ? pkg.support_addon_minor : 0));
         var cc = (countrySel.value || 'PL').toUpperCase();
+        var shipNet = hw.count > 0 ? (cc === 'PL' ? 0 : (EU_COUNTRIES.indexOf(cc) >= 0 ? 4900 : 9900)) : 0;
+        var net = swNet + hw.net + shipNet;
         var cleanVat = (nipInput.value || '').replace(/[\s-]+/g, '').toUpperCase();
         var bps = 2300;
         var rule = 'PL VAT 23%';
@@ -454,10 +554,15 @@ HTML;
           }
         }
         var vat = Math.round(net * (bps / 10000));
-        totalsBox.innerHTML = '<div><span>Pakiet</span><strong>' + esc(pkg.name) + '</strong></div>'
-          + '<div><span>Netto</span><strong>' + fmtPln(net) + '</strong></div>'
+        var rows = '<div><span>Pakiet / subskrypcja</span><strong>' + esc(pkg.name) + (swNet > 0 ? (' (' + fmtPln(swNet) + ')') : '') + '</strong></div>';
+        if (hw.count > 0) {
+          rows += '<div><span>Urządzenia onitok.net (' + hw.count + ' szt.)</span><strong>' + fmtPln(hw.net) + '</strong></div>';
+          rows += '<div><span>Przesyłka (' + esc(cc) + ')</span><strong>' + (shipNet === 0 ? '0,00 PLN (Gratis)' : fmtPln(shipNet)) + '</strong></div>';
+        }
+        rows += '<div><span>Razem netto</span><strong>' + fmtPln(net) + '</strong></div>'
           + '<div><span>' + esc(rule) + '</span><strong>' + fmtPln(vat) + '</strong></div>'
           + '<div><span>Do zapłaty brutto</span><strong>' + fmtPln(net + vat) + '</strong></div>';
+        totalsBox.innerHTML = rows;
       }
 
       function renderOrders() {
@@ -477,14 +582,28 @@ HTML;
               : (o.status === 'quote_requested' ? '<span class="tag warn">ZAPYTANIE MSP</span>' : '<span class="tag warn">' + esc(o.status) + '</span>'));
           var action = (o.status !== 'paid' && o.status !== 'quote_requested' && o.pay_checkout_url)
             ? '<a class="btn btn-primary btn-sm" href="' + esc(o.pay_checkout_url) + '">Opłać w pay.onitok.com &rarr;</a>'
+            : (o.status === 'paid'
+              ? '<button class="btn btn-primary btn-sm" type="button" data-goto-deploy="1">Przejdź do wdrożenia i licencji &rarr;</button>'
+              : '');
+          var shipLine = (Number(o.hardware_net_minor || 0) > 0)
+            ? '<div class="sub" style="margin-bottom:8px;">Przesyłka sprzętu: <span class="tag info">' + esc(o.shipping_status || 'pending_shipment') + '</span>'
+              + (o.shipping_address ? (' &bull; Adres: ' + esc(o.shipping_address)) : '')
+              + (o.tracking_number ? (' &bull; List: <span class="mono">' + esc(o.tracking_number) + '</span>') : '') + '</div>'
             : '';
           return '<div class="order-item">'
             + '<div class="order-top"><div><strong>' + esc(o.plan_name) + '</strong> &middot; <span class="mono">' + esc(o.id) + '</span></div>' + statusTag + '</div>'
             + '<div class="sub" style="margin-bottom:8px;">Tenant: <span class="mono">' + esc(o.tenant_slug) + '</span> &bull; Nabywca: ' + esc(o.buyer_name) + ' &bull; Brutto: <strong>' + fmtPln(Number(o.gross_minor || 0)) + '</strong>'
             + (o.payment_reference ? ' &bull; Ref: <span class="mono">' + esc(o.payment_reference) + '</span>' : '') + '</div>'
+            + shipLine
             + '<div class="actions">' + action + '</div>'
             + '</div>';
         }).join('');
+        list.querySelectorAll('[data-goto-deploy]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var depTab = document.querySelector('[data-tab="deploy"]');
+            if (depTab) depTab.click();
+          });
+        });
 
         var paid = ORDERS.filter(function (o) { return o.status === 'paid' && o.entitlement_json; });
         if (!paid.length) {
@@ -503,46 +622,22 @@ HTML;
 
       supportChk.addEventListener('change', updateTotals);
       countrySel.addEventListener('change', updateTotals);
+      if (shipSameChk) shipSameChk.addEventListener('change', updateTotals);
 
       if (window.PrototypowaniePaymentForm && typeof window.PrototypowaniePaymentForm.bindExisting === 'function') {
         window.PrototypowaniePaymentForm.bindExisting({
           plans: PACKAGES,
-          pricesUrl: '/api.php?op=catalog',
           selectedPlan: activePlan,
           lookupUrl: '/api.php?op=company/lookup',
           lookupHeaders: { 'X-Onitok-User': '1' },
-          submitUrl: '/api.php?op=orders/create',
-          submitHeaders: { 'X-Onitok-User': '1', 'X-CSRF': CSRF },
-          quoteButtonLabel: 'Wyślij zapytanie o wycenę MSP',
-          submitLabel: 'Utwórz zamówienie i przejdź do płatności →',
-          planList: pkgSelector,
-          form: document.getElementById('orderForm'),
           nipInput: nipInput,
           lookupBtn: lookupBtn,
           countrySel: countrySel,
           nipStatus: nipStatus,
           nameInput: nameInput,
           addrInput: addrInput,
-          tenantInput: tenantInput,
-          supportWrap: supportWrap,
-          supportChk: supportChk,
-          totalsBox: totalsBox,
-          msgBox: document.getElementById('orderMsg'),
-          submitBtn: orderBtn,
-          onSuccess: function (data) {
-            if (data.checkout_url) {
-              window.location.href = data.checkout_url;
-              return;
-            }
-            var msg = document.getElementById('orderMsg');
-            msg.className = 'notice ok';
-            msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
-            msg.style.display = 'block';
-            ORDERS.unshift(data.order);
-            renderOrders();
-          }
+          tenantInput: tenantInput
         });
-        renderOrders();
       } else {
         nipInput.addEventListener('input', function () {
           updateTotals();
@@ -571,50 +666,56 @@ HTML;
             runCompanyLookup(true);
           });
         }
-        renderPackages();
-        updateTotals();
-        renderOrders();
-
-        document.getElementById('orderForm').addEventListener('submit', async function (ev) {
-          ev.preventDefault();
-          var msg = document.getElementById('orderMsg');
-          msg.style.display = 'none';
-          orderBtn.disabled = true;
-          var fd = new FormData(ev.target);
-          try {
-            var res = await fetch('/api.php?op=orders/create', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Onitok-User': '1', 'X-CSRF': CSRF },
-              body: JSON.stringify({
-                plan_id: activePlan,
-                tenant_slug: fd.get('tenant_slug'),
-                buyer_name: fd.get('buyer_name'),
-                buyer_country: fd.get('buyer_country'),
-                buyer_nip: fd.get('buyer_nip'),
-                buyer_address: fd.get('buyer_address'),
-                add_support: supportChk.checked
-              })
-            });
-            var data = await res.json();
-            if (!res.ok || !data.ok) throw new Error(data.error || ('Błąd HTTP ' + res.status));
-            if (data.checkout_url) {
-              window.location.href = data.checkout_url;
-              return;
-            }
-            msg.className = 'notice ok';
-            msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
-            msg.style.display = 'block';
-            ORDERS.unshift(data.order);
-            renderOrders();
-          } catch (e) {
-            msg.className = 'notice err';
-            msg.textContent = e.message;
-            msg.style.display = 'block';
-          } finally {
-            orderBtn.disabled = false;
-          }
-        });
       }
+      renderPackages();
+      renderHardware();
+      updateTotals();
+      renderOrders();
+
+      document.getElementById('orderForm').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var msg = document.getElementById('orderMsg');
+        msg.style.display = 'none';
+        orderBtn.disabled = true;
+        var fd = new FormData(ev.target);
+        try {
+          var res = await fetch('/api.php?op=orders/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Onitok-User': '1', 'X-CSRF': CSRF },
+            body: JSON.stringify({
+              plan_id: activePlan,
+              tenant_slug: fd.get('tenant_slug'),
+              buyer_name: fd.get('buyer_name'),
+              buyer_country: fd.get('buyer_country'),
+              buyer_nip: fd.get('buyer_nip'),
+              buyer_address: fd.get('buyer_address'),
+              add_support: supportChk.checked,
+              hardware_items: hwQty,
+              shipping_same_as_billing: shipSameChk ? shipSameChk.checked : true,
+              shipping_recipient: shipRecipientIn ? shipRecipientIn.value : '',
+              shipping_address: shipAddrIn ? shipAddrIn.value : '',
+              shipping_phone: shipPhoneIn ? shipPhoneIn.value : ''
+            })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || ('Błąd HTTP ' + res.status));
+          if (data.checkout_url) {
+            window.location.href = data.checkout_url;
+            return;
+          }
+          msg.className = 'notice ok';
+          msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
+          msg.style.display = 'block';
+          ORDERS.unshift(data.order);
+          renderOrders();
+        } catch (e) {
+          msg.className = 'notice err';
+          msg.textContent = e.message;
+          msg.style.display = 'block';
+        } finally {
+          orderBtn.disabled = false;
+        }
+      });
 
       var params = new URLSearchParams(window.location.search);
       if (params.get('order') || params.get('pay_status')) {
