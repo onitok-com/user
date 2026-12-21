@@ -366,3 +366,73 @@ PHP);
     array_map('unlink', glob($tmp . '/*') ?: []);
     @rmdir($tmp);
 }
+
+// 3. Central api.prototypowanie.pl live offers overlay + fail-safe fallback test
+$sockOffer = @stream_socket_server('tcp://127.0.0.1:0', $errNo, $errStr);
+assertUser($sockOffer !== false, "allocate ephemeral port for central offers mock: {$errStr}");
+$offerAddr = stream_socket_get_name($sockOffer, false);
+fclose($sockOffer);
+
+$offerTmp = sys_get_temp_dir() . '/onitok-user-offers-' . bin2hex(random_bytes(4));
+mkdir($offerTmp, 0700, true);
+$offerRouter = $offerTmp . '/offers.php';
+file_put_contents($offerRouter, <<<'PHP'
+<?php
+header('Content-Type: application/json; charset=utf-8');
+echo json_encode([
+    'ok' => true,
+    'channel' => [
+        'channel_id' => 'user-onitok-com',
+        'plans_sha256' => 'sha256mockuseronitok',
+        'plans' => [
+            ['id' => 'one', 'name' => 'Onitok One Live', 'mode' => 'subscription', 'interval' => 'month', 'net_minor' => 24900, 'currency' => 'PLN', 'quote_only' => false],
+            ['id' => 'multi', 'name' => 'Onitok Multi Live', 'mode' => 'subscription', 'interval' => 'month', 'net_minor' => 59900, 'currency' => 'PLN', 'quote_only' => false],
+        ],
+    ],
+]);
+PHP
+);
+$offerProc = proc_open([PHP_BINARY, '-S', $offerAddr, $offerRouter], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $oPipes);
+assertUser(is_resource($offerProc), 'start mock offers server');
+try {
+    $cfgLive = [
+        'router_api_url' => 'http://' . $offerAddr,
+        'router_channel_id' => 'user-onitok-com',
+        'allow_loopback' => true,
+    ];
+    $cat = null;
+    for ($i = 0; $i < 25; $i++) {
+        usleep(50000);
+        $cat = UserCatalog::catalogPayload($cfgLive);
+        if (($cat['source'] ?? '') === 'api.prototypowanie.pl') {
+            break;
+        }
+    }
+    assertUser(is_array($cat) && ($cat['source'] ?? '') === 'api.prototypowanie.pl', 'catalogPayload fetches api.prototypowanie.pl');
+    assertUser(($cat['plans_sha256'] ?? '') === 'sha256mockuseronitok', 'catalogPayload exposes plans_sha256');
+    assertUser(count($cat['plans'] ?? []) === 2, 'catalogPayload exposes central plans array');
+    $onePkg = null;
+    foreach ($cat['packages'] as $p) {
+        if ($p['id'] === 'one') {
+            $onePkg = $p;
+            break;
+        }
+    }
+    assertUser(is_array($onePkg) && (int)$onePkg['net_minor'] === 24900 && $onePkg['price_label'] === '249 PLN', 'central plan overlays price onto UserCatalog::packages');
+
+    $catFallback = UserCatalog::catalogPayload([
+        'router_api_url' => 'http://127.0.0.1:1',
+        'router_channel_id' => 'user-onitok-com',
+        'allow_loopback' => true,
+    ]);
+    assertUser(($catFallback['source'] ?? '') === 'local-fallback' && count($catFallback['packages']) >= 3, 'unreachable router falls back cleanly to local catalog');
+} finally {
+    if (is_resource($offerProc)) {
+        proc_terminate($offerProc);
+        proc_close($offerProc);
+    }
+    @unlink($offerRouter);
+    @rmdir($offerTmp);
+}
+
+echo "PASS onitok-com/user central live offers overlay\n";

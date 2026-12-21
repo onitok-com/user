@@ -152,7 +152,69 @@ final class UserCatalog
         return $pln > 0 ? $pln * 100 : null;
     }
 
-    public static function packages(array $cfg): array
+    public static function fetchCentralOffers(array $cfg): ?array
+    {
+        $apiUrl = rtrim(trim((string)($cfg['router_api_url'] ?? '')), '/');
+        $channelId = trim((string)($cfg['router_channel_id'] ?? 'user-onitok-com')) ?: 'user-onitok-com';
+        if ($apiUrl === '' || !extension_loaded('curl')) {
+            return null;
+        }
+        $parts = parse_url($apiUrl);
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $isLoop = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+        if (!$isLoop && ($parts['scheme'] ?? '') !== 'https') {
+            return null;
+        }
+        if ($isLoop && empty($cfg['allow_loopback'])) {
+            return null;
+        }
+        $url = $apiUrl . '/api.php?op=offers/channel&channel=' . rawurlencode($channelId);
+        $ch = curl_init($url);
+        if ($ch === false) {
+            return null;
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_PROTOCOLS => $isLoop ? (CURLPROTO_HTTP | CURLPROTO_HTTPS) : CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYHOST => $isLoop ? 0 : 2,
+            CURLOPT_SSL_VERIFYPEER => !$isLoop,
+            CURLOPT_HTTPHEADER => [
+                'Accept: application/json',
+                'User-Agent: OnitokUserCatalog/1.0',
+            ],
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        $decoded = (is_string($resp) && $code === 200) ? json_decode($resp, true) : null;
+        $channel = is_array($decoded) ? ($decoded['channel'] ?? null) : null;
+        $plans = is_array($channel) ? ($channel['plans'] ?? null) : null;
+        if (!is_array($decoded) || empty($decoded['ok']) || !is_array($plans) || $plans === []) {
+            return null;
+        }
+        return [
+            'source' => 'api.prototypowanie.pl',
+            'plans_sha256' => (string)($channel['plans_sha256'] ?? ''),
+            'plans' => array_values($plans),
+        ];
+    }
+
+    public static function formatPriceLabel(int $netMinor, string $currency = 'PLN', bool $quoteOnly = false): string
+    {
+        if ($quoteOnly || $netMinor <= 0) {
+            return 'Wycena indywidualna';
+        }
+        $curr = strtoupper(trim($currency)) ?: 'PLN';
+        if ($netMinor % 100 === 0) {
+            return number_format((int)($netMinor / 100), 0, ',', ' ') . ' ' . $curr;
+        }
+        return number_format($netMinor / 100, 2, ',', ' ') . ' ' . $curr;
+    }
+
+    public static function packages(array $cfg, ?array $centralOffers = null): array
     {
         $rawPackages = null;
         $versionsFile = (string)($cfg['dsl_versions_file'] ?? '');
@@ -222,6 +284,16 @@ final class UserCatalog
             }
         }
 
+        $live = $centralOffers ?? self::fetchCentralOffers($cfg);
+        $centralById = [];
+        if (is_array($live) && is_array($live['plans'] ?? null)) {
+            foreach ($live['plans'] as $plan) {
+                if (is_array($plan) && !empty($plan['id'])) {
+                    $centralById[(string)$plan['id']] = $plan;
+                }
+            }
+        }
+
         $out = [];
         foreach ($rawPackages as $pkg) {
             if (empty($pkg['enabled'])) {
@@ -234,25 +306,73 @@ final class UserCatalog
             $priceStr = (string)($pkg['price'] ?? '');
             $isHardwareOnly = ($id === 'hardware-only') || (($pkg['kind'] ?? '') === 'hardware_only');
             $netMinor = $isHardwareOnly ? 0 : self::parsePlnMinor($priceStr);
+            $currency = 'PLN';
+            $quoteOnly = !$isHardwareOnly && $netMinor === null;
+            $name = (string)($pkg['name'] ?? $id);
+            $mode = (string)($pkg['mode'] ?? (($id === 'one' || $id === 'multi') ? 'subscription' : 'payment'));
+            $interval = (string)($pkg['interval'] ?? (($id === 'one' || $id === 'multi') ? 'month' : 'one_time'));
+
+            if (isset($centralById[$id])) {
+                $cp = $centralById[$id];
+                $cNet = (int)($cp['net_minor'] ?? 0);
+                $cQuote = !empty($cp['quote_only']);
+                $cCurr = strtoupper(trim((string)($cp['currency'] ?? $currency))) ?: $currency;
+                $currency = $cCurr;
+                $quoteOnly = $cQuote;
+                if (!$isHardwareOnly) {
+                    $netMinor = $cNet;
+                    $priceStr = self::formatPriceLabel($cNet, $cCurr, $cQuote);
+                }
+                if (trim((string)($cp['name'] ?? '')) !== '') {
+                    $name = (string)$cp['name'];
+                }
+                if (trim((string)($cp['mode'] ?? '')) !== '') {
+                    $mode = (string)$cp['mode'];
+                }
+                if (trim((string)($cp['interval'] ?? '')) !== '') {
+                    $interval = (string)$cp['interval'];
+                }
+            }
+
             $out[] = [
                 'id' => $id,
-                'name' => (string)($pkg['name'] ?? $id),
+                'name' => $name,
                 'sub_pl' => (string)($pkg['sub_pl'] ?? ''),
                 'price_label' => $priceStr,
                 'unit' => (string)($pkg['unit'] ?? ''),
-                'mode' => (string)($pkg['mode'] ?? (($id === 'one' || $id === 'multi') ? 'subscription' : 'payment')),
-                'interval' => (string)($pkg['interval'] ?? (($id === 'one' || $id === 'multi') ? 'month' : 'one_time')),
+                'mode' => $mode,
+                'interval' => $interval,
                 'kind' => (string)($pkg['kind'] ?? ($isHardwareOnly ? 'hardware_only' : 'software')),
                 'featured' => !empty($pkg['featured']),
                 'net_minor' => $netMinor ?? 0,
-                'quote_only' => !$isHardwareOnly && $netMinor === null,
-                'currency' => 'PLN',
+                'quote_only' => $quoteOnly,
+                'currency' => $currency,
                 'supports_addon_support' => $id === 'start',
                 'support_addon_minor' => $id === 'start' ? self::SUPPORT_ADDON_MINOR : 0,
                 'features' => is_array($pkg['features'] ?? null) ? array_values($pkg['features']) : [],
             ];
         }
         return $out;
+    }
+
+    public static function catalogPayload(array $cfg): array
+    {
+        $live = self::fetchCentralOffers($cfg);
+        $packages = self::packages($cfg, $live);
+        return [
+            'ok' => true,
+            'channel_id' => (string)($cfg['router_channel_id'] ?? 'user-onitok-com'),
+            'source' => $live !== null ? 'api.prototypowanie.pl' : 'local-fallback',
+            'plans_sha256' => $live !== null ? (string)$live['plans_sha256'] : '',
+            'plans' => $live !== null ? $live['plans'] : $packages,
+            'packages' => $packages,
+            'hardware_devices' => self::hardwareDevices(),
+            'shipping' => [
+                'PL' => self::SHIPPING_PL_MINOR,
+                'EU' => self::SHIPPING_EU_MINOR,
+                'GLOBAL' => self::SHIPPING_GLOBAL_MINOR,
+            ],
+        ];
     }
 
     public static function findPackage(array $cfg, string $planId): ?array
