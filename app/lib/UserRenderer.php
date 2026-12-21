@@ -26,6 +26,11 @@ final class UserRenderer
         $selectedJson = json_encode($selectedPlan, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
         $csrfJson = json_encode($csrf, JSON_HEX_TAG | JSON_HEX_AMP) ?: '""';
         $isAuthJson = $isAuth ? 'true' : 'false';
+        $routerApiUrl = rtrim((string)($cfg['router_api_url'] ?? 'https://api.prototypowanie.pl'), '/');
+        if ($routerApiUrl === '') {
+            $routerApiUrl = 'https://api.prototypowanie.pl';
+        }
+        $thinClientUrl = self::h($routerApiUrl . '/client/payment-form.js');
 
         $authBar = $isAuth
             ? '<span class="user-pill">' . $email . '</span> <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">Wyloguj</button>'
@@ -270,6 +275,7 @@ HTML;
       <a href="{$payUrl}">pay.onitok.com</a>
     </div>
   </footer>
+  <script src="{$thinClientUrl}"></script>
   <script>
     (function () {
       var PACKAGES = {$pkgJson};
@@ -497,81 +503,123 @@ HTML;
 
       supportChk.addEventListener('change', updateTotals);
       countrySel.addEventListener('change', updateTotals);
-      nipInput.addEventListener('input', function () {
+
+      if (window.PrototypowaniePaymentForm && typeof window.PrototypowaniePaymentForm.bindExisting === 'function') {
+        window.PrototypowaniePaymentForm.bindExisting({
+          plans: PACKAGES,
+          pricesUrl: '/api.php?op=catalog',
+          selectedPlan: activePlan,
+          lookupUrl: '/api.php?op=company/lookup',
+          lookupHeaders: { 'X-Onitok-User': '1' },
+          submitUrl: '/api.php?op=orders/create',
+          submitHeaders: { 'X-Onitok-User': '1', 'X-CSRF': CSRF },
+          quoteButtonLabel: 'Wyślij zapytanie o wycenę MSP',
+          submitLabel: 'Utwórz zamówienie i przejdź do płatności →',
+          planList: pkgSelector,
+          form: document.getElementById('orderForm'),
+          nipInput: nipInput,
+          lookupBtn: lookupBtn,
+          countrySel: countrySel,
+          nipStatus: nipStatus,
+          nameInput: nameInput,
+          addrInput: addrInput,
+          tenantInput: tenantInput,
+          supportWrap: supportWrap,
+          supportChk: supportChk,
+          totalsBox: totalsBox,
+          msgBox: document.getElementById('orderMsg'),
+          submitBtn: orderBtn,
+          onSuccess: function (data) {
+            if (data.checkout_url) {
+              window.location.href = data.checkout_url;
+              return;
+            }
+            var msg = document.getElementById('orderMsg');
+            msg.className = 'notice ok';
+            msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
+            msg.style.display = 'block';
+            ORDERS.unshift(data.order);
+            renderOrders();
+          }
+        });
+        renderOrders();
+      } else {
+        nipInput.addEventListener('input', function () {
+          updateTotals();
+          clearTimeout(nipDebounceTimer);
+          var clean = normalizeLookupCandidate(nipInput.value);
+          if (isReadyIdentifier(clean)) {
+            nipDebounceTimer = setTimeout(function () { runCompanyLookup(false); }, 550);
+          }
+        });
+        nipInput.addEventListener('blur', function () {
+          clearTimeout(nipDebounceTimer);
+          if (isReadyIdentifier(normalizeLookupCandidate(nipInput.value))) {
+            runCompanyLookup(false);
+          }
+        });
+        nipInput.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            clearTimeout(nipDebounceTimer);
+            runCompanyLookup(true);
+          }
+        });
+        if (lookupBtn) {
+          lookupBtn.addEventListener('click', function () {
+            clearTimeout(nipDebounceTimer);
+            runCompanyLookup(true);
+          });
+        }
+        renderPackages();
         updateTotals();
-        clearTimeout(nipDebounceTimer);
-        var clean = normalizeLookupCandidate(nipInput.value);
-        if (isReadyIdentifier(clean)) {
-          nipDebounceTimer = setTimeout(function () { runCompanyLookup(false); }, 550);
-        }
-      });
-      nipInput.addEventListener('blur', function () {
-        clearTimeout(nipDebounceTimer);
-        if (isReadyIdentifier(normalizeLookupCandidate(nipInput.value))) {
-          runCompanyLookup(false);
-        }
-      });
-      nipInput.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') {
+        renderOrders();
+
+        document.getElementById('orderForm').addEventListener('submit', async function (ev) {
           ev.preventDefault();
-          clearTimeout(nipDebounceTimer);
-          runCompanyLookup(true);
-        }
-      });
-      if (lookupBtn) {
-        lookupBtn.addEventListener('click', function () {
-          clearTimeout(nipDebounceTimer);
-          runCompanyLookup(true);
+          var msg = document.getElementById('orderMsg');
+          msg.style.display = 'none';
+          orderBtn.disabled = true;
+          var fd = new FormData(ev.target);
+          try {
+            var res = await fetch('/api.php?op=orders/create', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Onitok-User': '1', 'X-CSRF': CSRF },
+              body: JSON.stringify({
+                plan_id: activePlan,
+                tenant_slug: fd.get('tenant_slug'),
+                buyer_name: fd.get('buyer_name'),
+                buyer_country: fd.get('buyer_country'),
+                buyer_nip: fd.get('buyer_nip'),
+                buyer_address: fd.get('buyer_address'),
+                add_support: supportChk.checked
+              })
+            });
+            var data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || ('Błąd HTTP ' + res.status));
+            if (data.checkout_url) {
+              window.location.href = data.checkout_url;
+              return;
+            }
+            msg.className = 'notice ok';
+            msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
+            msg.style.display = 'block';
+            ORDERS.unshift(data.order);
+            renderOrders();
+          } catch (e) {
+            msg.className = 'notice err';
+            msg.textContent = e.message;
+            msg.style.display = 'block';
+          } finally {
+            orderBtn.disabled = false;
+          }
         });
       }
-      renderPackages();
-      updateTotals();
-      renderOrders();
 
       var params = new URLSearchParams(window.location.search);
       if (params.get('order') || params.get('pay_status')) {
         document.querySelector('[data-tab="orders"]').click();
       }
-
-      document.getElementById('orderForm').addEventListener('submit', async function (ev) {
-        ev.preventDefault();
-        var msg = document.getElementById('orderMsg');
-        msg.style.display = 'none';
-        orderBtn.disabled = true;
-        var fd = new FormData(ev.target);
-        try {
-          var res = await fetch('/api.php?op=orders/create', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Onitok-User': '1', 'X-CSRF': CSRF },
-            body: JSON.stringify({
-              plan_id: activePlan,
-              tenant_slug: fd.get('tenant_slug'),
-              buyer_name: fd.get('buyer_name'),
-              buyer_country: fd.get('buyer_country'),
-              buyer_nip: fd.get('buyer_nip'),
-              buyer_address: fd.get('buyer_address'),
-              add_support: supportChk.checked
-            })
-          });
-          var data = await res.json();
-          if (!res.ok || !data.ok) throw new Error(data.error || ('Błąd HTTP ' + res.status));
-          if (data.checkout_url) {
-            window.location.href = data.checkout_url;
-            return;
-          }
-          msg.className = 'notice ok';
-          msg.textContent = 'Zapisano zapytanie MSP (' + data.order.id + '). Skontaktujemy się e-mailem.';
-          msg.style.display = 'block';
-          ORDERS.unshift(data.order);
-          renderOrders();
-        } catch (e) {
-          msg.className = 'notice err';
-          msg.textContent = e.message;
-          msg.style.display = 'block';
-        } finally {
-          orderBtn.disabled = false;
-        }
-      });
 
       document.getElementById('refreshOrdersBtn').addEventListener('click', async function () {
         var res = await fetch('/api.php?op=orders&sync=1', { headers: { 'X-Onitok-User': '1' } });
