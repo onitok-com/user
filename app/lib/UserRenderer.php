@@ -81,52 +81,50 @@ HTML;
           <div class="card">
             <h2>Dane do faktury i wdrożenia</h2>
             <form id="orderForm">
-              <div class="field-row">
-                <div class="field">
-                  <label for="f_nip">NIP / VAT-UE (lub KRS) &mdash; autouzupełnianie</label>
-                  <div class="nip-row">
-                    <input id="f_nip" name="buyer_nip" type="text" placeholder="np. 5252344078, CZ27082440, KRS0000240611">
-                    <button id="lookupNipBtn" class="btn btn-ghost btn-sm" type="button">Pobierz dane firmy</button>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="f_country">Kraj (ISO)</label>
-                  <select id="f_country" name="buyer_country">
-                    <option value="PL" selected>PL — Polska (VAT 23%)</option>
-                    <option value="DE">DE — Niemcy (UE)</option>
-                    <option value="CZ">CZ — Czechy (UE)</option>
-                    <option value="SK">SK — Słowacja (UE)</option>
-                    <option value="LT">LT — Litwa (UE)</option>
-                    <option value="NL">NL — Holandia (UE)</option>
-                    <option value="FR">FR — Francja (UE)</option>
-                    <option value="IE">IE — Irlandia (UE)</option>
-                    <option value="AT">AT — Austria (UE)</option>
-                    <option value="BE">BE — Belgia (UE)</option>
-                    <option value="BG">BG — Bułgaria (UE)</option>
-                    <option value="HR">HR — Chorwacja (UE)</option>
-                    <option value="CY">CY — Cypr (UE)</option>
-                    <option value="DK">DK — Dania (UE)</option>
-                    <option value="EE">EE — Estonia (UE)</option>
-                    <option value="FI">FI — Finlandia (UE)</option>
-                    <option value="GR">GR — Grecja (UE)</option>
-                    <option value="ES">ES — Hiszpania (UE)</option>
-                    <option value="LU">LU — Luksemburg (UE)</option>
-                    <option value="LV">LV — Łotwa (UE)</option>
-                    <option value="MT">MT — Malta (UE)</option>
-                    <option value="PT">PT — Portugalia (UE)</option>
-                    <option value="RO">RO — Rumunia (UE)</option>
-                    <option value="SI">SI — Słowenia (UE)</option>
-                    <option value="SE">SE — Szwecja (UE)</option>
-                    <option value="HU">HU — Węgry (UE)</option>
-                    <option value="IT">IT — Włochy (UE)</option>
-                    <option value="GB">GB — Wielka Brytania (Eksport 0%)</option>
-                    <option value="CH">CH — Szwajcaria (Eksport 0%)</option>
-                    <option value="NO">NO — Norwegia (Eksport 0%)</option>
-                    <option value="US">US — USA / Poza UE (Eksport 0%)</option>
-                  </select>
+              <div class="field">
+                <label for="f_nip">NIP / VAT-UE (lub KRS) &mdash; autouzupełnianie</label>
+                <div class="nip-row">
+                  <input id="f_nip" name="buyer_nip" type="text" placeholder="np. 5252344078, CZ27082440, KRS0000240611">
+                  <button id="lookupNipBtn" class="btn btn-ghost" type="button">Pobierz dane firmy</button>
                 </div>
               </div>
               <div id="nipStatus" class="lookup-status" aria-live="polite">Wpisz NIP (10 cyfr), VAT-UE (np. DE..., CZ...) lub KRS — nazwa firmy, adres i podatek VAT uzupełnią się automatycznie.</div>
+              <div class="field">
+                <label for="f_country">Kraj (ISO)</label>
+                <select id="f_country" name="buyer_country">
+                  <option value="PL" selected>PL — Polska (VAT 23%)</option>
+                  <option value="DE">DE — Niemcy (UE)</option>
+                  <option value="CZ">CZ — Czechy (UE)</option>
+                  <option value="SK">SK — Słowacja (UE)</option>
+                  <option value="LT">LT — Litwa (UE)</option>
+                  <option value="NL">NL — Holandia (UE)</option>
+                  <option value="FR">FR — Francja (UE)</option>
+                  <option value="IE">IE — Irlandia (UE)</option>
+                  <option value="AT">AT — Austria (UE)</option>
+                  <option value="BE">BE — Belgia (UE)</option>
+                  <option value="BG">BG — Bułgaria (UE)</option>
+                  <option value="HR">HR — Chorwacja (UE)</option>
+                  <option value="CY">CY — Cypr (UE)</option>
+                  <option value="DK">DK — Dania (UE)</option>
+                  <option value="EE">EE — Estonia (UE)</option>
+                  <option value="FI">FI — Finlandia (UE)</option>
+                  <option value="GR">GR — Grecja (UE)</option>
+                  <option value="ES">ES — Hiszpania (UE)</option>
+                  <option value="LU">LU — Luksemburg (UE)</option>
+                  <option value="LV">LV — Łotwa (UE)</option>
+                  <option value="MT">MT — Malta (UE)</option>
+                  <option value="PT">PT — Portugalia (UE)</option>
+                  <option value="RO">RO — Rumunia (UE)</option>
+                  <option value="SI">SI — Słowenia (UE)</option>
+                  <option value="SE">SE — Szwecja (UE)</option>
+                  <option value="HU">HU — Węgry (UE)</option>
+                  <option value="IT">IT — Włochy (UE)</option>
+                  <option value="GB">GB — Wielka Brytania (Eksport 0%)</option>
+                  <option value="CH">CH — Szwajcaria (Eksport 0%)</option>
+                  <option value="NO">NO — Norwegia (Eksport 0%)</option>
+                  <option value="US">US — USA / Poza UE (Eksport 0%)</option>
+                </select>
+              </div>
               <div class="field">
                 <label for="f_name">Nazwa firmy / nabywcy</label>
                 <input id="f_name" name="buyer_name" type="text" placeholder="Firma Sp. z o.o." required>
@@ -219,25 +217,27 @@ HTML;
     .tab-panel { display:none; } .tab-panel.active { display:block; }
     .grid-2 { display:grid; grid-template-columns:1fr 1.15fr; gap:20px; }
     @media (max-width:860px) { .grid-2 { grid-template-columns:1fr; } }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:22px; }
-    .pkg-list { display:grid; gap:10px; }
-    .pkg-opt { display:flex; gap:12px; padding:13px; border:1px solid var(--border); border-radius:10px; background:#0d1429; cursor:pointer; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:26px; }
+    .pkg-list { display:grid; gap:12px; }
+    .pkg-opt { display:flex; gap:12px; padding:15px; border:1px solid var(--border); border-radius:10px; background:#0d1429; cursor:pointer; }
     .pkg-opt.active { border-color:var(--acc); background:#131d3b; }
-    .pkg-opt p { color:var(--muted); font-size:0.84rem; margin-top:3px; }
-    .field { margin-bottom:13px; }
-    .field-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-    .field label { display:block; font-size:0.83rem; color:var(--muted); margin-bottom:5px; font-weight:600; }
-    .field input, .field select { width:100%; background:#0b1020; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-size:0.92rem; }
-    .nip-row { display:flex; gap:8px; align-items:stretch; }
+    .pkg-opt p { color:var(--muted); font-size:0.86rem; margin-top:4px; }
+    .field { margin-bottom:18px; }
+    .field-row { display:grid; grid-template-columns:1fr; gap:14px; }
+    .field label { display:block; font-size:0.86rem; color:var(--muted); margin-bottom:7px; font-weight:600; }
+    .field input, .field select { width:100%; background:#0b1020; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:11px 13px; font-size:0.95rem; }
+    .nip-row { display:flex; gap:10px; align-items:stretch; }
     .nip-row input { flex:1; min-width:0; }
-    .lookup-status { font-size:0.82rem; color:var(--muted); margin:-4px 0 12px; padding:7px 10px; border-radius:8px; background:#0b1020; border:1px solid var(--border); }
+    .nip-row .btn { white-space:nowrap; flex-shrink:0; padding:11px 16px; }
+    @media (max-width:560px) { .nip-row { flex-direction:column; } }
+    .lookup-status { font-size:0.85rem; color:var(--muted); margin:-6px 0 18px; padding:10px 13px; border-radius:10px; background:#0b1020; border:1px solid var(--border); line-height:1.45; }
     .lookup-status.ok { color:var(--ok); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.08); }
     .lookup-status.warn { color:var(--warn); border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.08); }
     .lookup-status.err { color:#fecaca; border-color:rgba(248,113,113,.4); background:rgba(248,113,113,.1); }
     .lookup-status.loading { color:var(--acc); border-color:rgba(56,189,248,.4); background:rgba(56,189,248,.08); }
     .check-row label { display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text); }
     .check-row input { width:auto; }
-    .totals-box { background:#0b1020; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin:14px 0; font-size:0.9rem; display:grid; gap:5px; }
+    .totals-box { background:#0b1020; border:1px solid var(--border); border-radius:10px; padding:16px 18px; margin:18px 0; font-size:0.94rem; display:grid; gap:8px; }
     .totals-box div { display:flex; justify-content:space-between; }
     .notice { padding:12px 14px; border-radius:10px; margin-bottom:14px; font-size:0.9rem; border:1px solid var(--border); }
     .notice.ok { background:rgba(52,211,153,.1); border-color:rgba(52,211,153,.4); }
