@@ -71,6 +71,25 @@ CREATE TABLE IF NOT EXISTS order_events (
     created_at TEXT NOT NULL
 );
 SQL);
+        $cols = [];
+        foreach ($this->pdo->query('PRAGMA table_info(orders)')->fetchAll() as $c) {
+            $cols[(string)$c['name']] = true;
+        }
+        $addCols = [
+            'hardware_items_json' => "TEXT NOT NULL DEFAULT '[]'",
+            'hardware_net_minor' => 'INTEGER NOT NULL DEFAULT 0',
+            'shipping_net_minor' => 'INTEGER NOT NULL DEFAULT 0',
+            'shipping_recipient' => "TEXT NOT NULL DEFAULT ''",
+            'shipping_address' => "TEXT NOT NULL DEFAULT ''",
+            'shipping_phone' => "TEXT NOT NULL DEFAULT ''",
+            'shipping_status' => "TEXT NOT NULL DEFAULT 'not_required'",
+            'tracking_number' => "TEXT NOT NULL DEFAULT ''",
+        ];
+        foreach ($addCols as $name => $ddl) {
+            if (!isset($cols[$name])) {
+                $this->pdo->exec("ALTER TABLE orders ADD COLUMN {$name} {$ddl}");
+            }
+        }
     }
 
     public function createOrder(array $actor, array $pkg, array $input): array
@@ -81,6 +100,9 @@ SQL);
         $buyerCountry = strtoupper(trim((string)($input['buyer_country'] ?? 'PL')));
         $tenantSlug = strtolower(trim((string)($input['tenant_slug'] ?? '')));
         $addSupport = !empty($input['add_support']) && !empty($pkg['supports_addon_support']);
+        $hwResolved = UserCatalog::resolveHardwareOrder(is_array($input['hardware_items'] ?? null) ? $input['hardware_items'] : []);
+        $hasHardware = $hwResolved['has_hardware'];
+        $isHardwareOnly = ($pkg['kind'] ?? '') === 'hardware_only' || ($pkg['id'] ?? '') === 'hardware-only';
 
         if ($buyerName === '' || mb_strlen($buyerName, 'UTF-8') > 160) {
             throw new RuntimeException('Podaj nazwę firmy lub imię i nazwisko nabywcy.', 422);
@@ -88,16 +110,55 @@ SQL);
         if ($buyerCountry === '' || preg_match('/^[A-Z]{2}$/', $buyerCountry) !== 1) {
             throw new RuntimeException('Nieprawidłowy kod kraju (ISO-3166 alpha-2).', 422);
         }
-        if ($tenantSlug === '' || preg_match('/^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$/', $tenantSlug) !== 1) {
+        if ($isHardwareOnly && !$hasHardware) {
+            throw new RuntimeException('Wybierz co najmniej jedno urządzenie onitok.net (nano, pi lub orin).', 422);
+        }
+        if (!$isHardwareOnly && ($tenantSlug === '' || preg_match('/^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$/', $tenantSlug) !== 1)) {
             throw new RuntimeException('Podaj poprawną domenę / tenant (np. firma.internal lub biuro.onitok.lan).', 422);
         }
+        if ($isHardwareOnly && $tenantSlug === '') {
+            $tenantSlug = 'hardware.onitok.net';
+        }
 
-        $quoteOnly = !empty($pkg['quote_only']);
-        $netMinor = $quoteOnly ? 0 : (int)$pkg['net_minor'] + ($addSupport ? (int)$pkg['support_addon_minor'] : 0);
+        $shippingSameAsBilling = !empty($input['shipping_same_as_billing']);
+        $shippingRecipient = trim((string)($input['shipping_recipient'] ?? ''));
+        $shippingAddress = trim((string)($input['shipping_address'] ?? ''));
+        $shippingPhone = trim((string)($input['shipping_phone'] ?? ''));
+        if ($hasHardware) {
+            if ($shippingSameAsBilling) {
+                if ($shippingRecipient === '') {
+                    $shippingRecipient = $buyerName;
+                }
+                if ($shippingAddress === '') {
+                    $shippingAddress = $buyerAddress;
+                }
+            }
+            if ($shippingAddress === '') {
+                throw new RuntimeException('Zamówienie zawiera sprzęt onitok.net — podaj adres dostawy dla przesyłki.', 422);
+            }
+            if ($shippingRecipient === '') {
+                $shippingRecipient = $buyerName;
+            }
+        }
+
+        $quoteOnly = !empty($pkg['quote_only']) && !$hasHardware;
+        $swNetMinor = $quoteOnly ? 0 : (int)($pkg['net_minor'] ?? 0) + ($addSupport ? (int)($pkg['support_addon_minor'] ?? 0) : 0);
+        $hwNetMinor = (int)$hwResolved['hardware_net_minor'];
+        $shippingNetMinor = UserCatalog::computeShippingMinor($buyerCountry, $hasHardware);
+        $netMinor = $swNetMinor + $hwNetMinor + $shippingNetMinor;
         $vat = $quoteOnly
             ? ['vat_bps' => 2300, 'vat_minor' => 0, 'gross_minor' => 0]
             : UserCatalog::computeVat($netMinor, $buyerCountry, $buyerNip);
         $status = $quoteOnly ? 'quote_requested' : 'created';
+        $shippingStatus = $hasHardware ? 'awaiting_payment' : 'not_required';
+        $hwSummary = '';
+        if ($hasHardware) {
+            $parts = array_map(static fn(array $i): string => $i['qty'] . '× ' . $i['domain'], $hwResolved['items']);
+            $hwSummary = ' + ' . implode(', ', $parts);
+        }
+        $planDisplayName = ($isHardwareOnly ? 'Sprzęt onitok.net' : (string)$pkg['name'])
+            . ($addSupport ? ' + Wsparcie 12m' : '')
+            . $hwSummary;
         $id = 'ord_' . bin2hex(random_bytes(10));
         $now = gmdate('c');
 
@@ -105,10 +166,14 @@ SQL);
 INSERT INTO orders (
     id, customer_sub, customer_email, plan_id, plan_name, add_support, tenant_slug,
     buyer_name, buyer_nip, buyer_address, buyer_country,
+    hardware_items_json, hardware_net_minor, shipping_net_minor,
+    shipping_recipient, shipping_address, shipping_phone, shipping_status,
     net_minor, vat_bps, vat_minor, gross_minor, currency, status, created_at, updated_at
 ) VALUES (
     :id, :sub, :email, :pid, :pname, :supp, :tenant,
     :bname, :bnip, :baddr, :bcc,
+    :hwjson, :hwnet, :shipnet,
+    :srec, :saddr, :sphone, :sstat,
     :net, :vbps, :vat, :gross, 'PLN', :status, :now, :now
 )
 SQL);
@@ -117,13 +182,20 @@ SQL);
             ':sub' => (string)$actor['sub'],
             ':email' => (string)$actor['email'],
             ':pid' => (string)$pkg['id'],
-            ':pname' => (string)$pkg['name'] . ($addSupport ? ' + Wsparcie 12m' : ''),
+            ':pname' => $planDisplayName,
             ':supp' => $addSupport ? 1 : 0,
             ':tenant' => $tenantSlug,
             ':bname' => $buyerName,
             ':bnip' => $buyerNip,
             ':baddr' => $buyerAddress,
             ':bcc' => $buyerCountry,
+            ':hwjson' => json_encode($hwResolved['items'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '[]',
+            ':hwnet' => $hwNetMinor,
+            ':shipnet' => $shippingNetMinor,
+            ':srec' => $shippingRecipient,
+            ':saddr' => $shippingAddress,
+            ':sphone' => $shippingPhone,
+            ':sstat' => $shippingStatus,
             ':net' => $netMinor,
             ':vbps' => $vat['vat_bps'],
             ':vat' => $vat['vat_minor'],
@@ -131,7 +203,12 @@ SQL);
             ':status' => $status,
             ':now' => $now,
         ]);
-        $this->logEvent($id, 'order.' . $status, ['plan_id' => $pkg['id'], 'tenant_slug' => $tenantSlug]);
+        $this->logEvent($id, 'order.' . $status, [
+            'plan_id' => $pkg['id'],
+            'tenant_slug' => $tenantSlug,
+            'hardware_items' => $hwResolved['items'],
+            'shipping_net_minor' => $shippingNetMinor,
+        ]);
 
         return $this->getOrder($id) ?? throw new RuntimeException('Nie udało się odczytać zamówienia.', 500);
     }
@@ -240,6 +317,7 @@ SET status = 'paid',
     pay_receipt_sha256 = :rsha,
     entitlement_json = :ejson,
     entitlement_sha256 = :esha,
+    shipping_status = CASE WHEN hardware_net_minor > 0 AND shipping_status = 'awaiting_payment' THEN 'pending_shipment' ELSE shipping_status END,
     paid_at = :paid_at,
     updated_at = :now
 WHERE id = :id

@@ -41,7 +41,16 @@ try {
     }
 
     if ($op === 'catalog' && $method === 'GET') {
-        $sendJson(200, ['ok' => true, 'packages' => UserCatalog::packages($cfg)]);
+        $sendJson(200, [
+            'ok' => true,
+            'packages' => UserCatalog::packages($cfg),
+            'hardware_devices' => UserCatalog::hardwareDevices(),
+            'shipping' => [
+                'PL' => UserCatalog::SHIPPING_PL_MINOR,
+                'EU' => UserCatalog::SHIPPING_EU_MINOR,
+                'GLOBAL' => UserCatalog::SHIPPING_GLOBAL_MINOR,
+            ],
+        ]);
     }
 
     if ($op === 'company/lookup') {
