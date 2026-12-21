@@ -322,6 +322,7 @@ PHP);
         assertUser(str_contains($html, 'var IS_AUTH = false;'), 'Pre-login page emits valid boolean IS_AUTH = false');
         $authHtml = UserRenderer::render($actor, $pkgs, 'local-box', 'csrf', $cfg, [$paidOrder]);
         assertUser(str_contains($authHtml, 'id="lookupNipBtn"') && str_contains($authHtml, 'id="nipStatus"') && str_contains($authHtml, 'IE — Irlandia'), 'Authenticated UI includes NIP lookup button, status, and full EU country list');
+        assertUser(str_contains($authHtml, '/client/payment-form.js') && str_contains($authHtml, 'PrototypowaniePaymentForm.bindExisting'), 'Authenticated UI loads central thin client payment-form.js');
         assertUser(str_contains($authHtml, 'var IS_AUTH = true;'), 'Authenticated page emits valid boolean IS_AUTH = true');
         foreach (['unauth' => $html, 'auth' => $authHtml] as $label => $doc) {
             assertUser(preg_match('/<script>(.*?)<\/script>/s', $doc, $sm) === 1, "Renderer {$label} contains script block");
