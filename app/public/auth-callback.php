@@ -14,8 +14,7 @@ use Onitok\User\UserConfig;
 
 try {
     $cfg = UserConfig::load();
-    $plan = UserAuth::handleCallback($cfg, $_GET);
-    $dest = $plan !== '' ? '/?plan=' . rawurlencode($plan) : '/';
+    $dest = UserAuth::handleCallback($cfg, $_GET);
     header('Location: ' . $dest, true, 302);
     exit;
 } catch (\Throwable $e) {

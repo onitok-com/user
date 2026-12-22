@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Onitok\User;
 
+require_once __DIR__ . '/UserAuth.php';
+
 /**
  * HTML renderer for the Customer Portal (user.onitok.com).
  */
@@ -18,7 +20,17 @@ final class UserRenderer
     {
         $isAuth = $actor !== null;
         $email = $isAuth ? self::h((string)$actor['email']) : '';
-        $loginHref = '/api.php?op=auth/login' . ($selectedPlan !== '' ? '&plan=' . rawurlencode($selectedPlan) : '');
+        $retParams = UserAuth::sanitizeReturnParams(
+            $selectedPlan,
+            trim((string)($_GET['device'] ?? '')),
+            (int)($_GET['qty'] ?? 0)
+        );
+        $deviceQuerySuffix = $retParams['device'] !== ''
+            ? '&device=' . rawurlencode($retParams['device']) . '&qty=' . $retParams['qty']
+            : '';
+        $loginHref = '/api.php?op=auth/login'
+            . ($retParams['plan'] !== '' ? '&plan=' . rawurlencode($retParams['plan']) : '')
+            . $deviceQuerySuffix;
         $payUrl = self::h((string)$cfg['pay_base_url']);
 
         $pkgJson = json_encode($packages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
@@ -48,7 +60,7 @@ final class UserRenderer
                     . '<h3>' . self::h((string)$p['name']) . '</h3>'
                     . '<div class="price">' . self::h((string)$p['price_label']) . ' <small>' . self::h((string)$p['unit']) . '</small></div>'
                     . '<p>' . self::h((string)$p['sub_pl']) . '</p>'
-                    . '<a class="btn btn-primary" href="' . self::h('/api.php?op=auth/login&plan=' . rawurlencode((string)$p['id'])) . '">Zaloguj i zamów &rarr;</a>'
+                    . '<a class="btn btn-primary" href="' . self::h('/api.php?op=auth/login&plan=' . rawurlencode((string)$p['id']) . $deviceQuerySuffix) . '">Zaloguj i zamów &rarr;</a>'
                     . '</div>';
             }
             $preLoginBanner = <<<HTML
