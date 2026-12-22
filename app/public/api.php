@@ -61,12 +61,14 @@ try {
 
     if ($op === 'auth/login' && $method === 'GET') {
         $plan = trim((string)($_GET['plan'] ?? ''));
-        UserAuth::beginLogin($cfg, $plan);
+        $device = trim((string)($_GET['device'] ?? ''));
+        $qty = (int)($_GET['qty'] ?? 0);
+        UserAuth::beginLogin($cfg, $plan, $device, $qty);
     }
 
     if ($op === 'auth/callback' && $method === 'GET') {
-        $plan = UserAuth::handleCallback($cfg, $_GET);
-        header('Location: ' . ($plan !== '' ? '/?plan=' . rawurlencode($plan) : '/'), true, 302);
+        $dest = UserAuth::handleCallback($cfg, $_GET);
+        header('Location: ' . $dest, true, 302);
         exit;
     }
 

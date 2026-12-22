@@ -129,7 +129,43 @@ final class UserAuth
         return $decoded;
     }
 
-    public static function beginLogin(array $cfg, string $returnPlan = ''): never
+    /**
+     * @return array{plan: string, device: string, qty: int}
+     */
+    public static function sanitizeReturnParams(string $plan = '', string $device = '', int $qty = 0): array
+    {
+        $cleanPlan = preg_match('/^[a-z0-9-]{1,32}$/', $plan) === 1 ? $plan : '';
+        $cleanDevice = preg_match('/^[a-z0-9-]{1,48}$/', $device) === 1 ? $device : '';
+        $cleanQty = $cleanDevice !== '' ? max(1, min(50, $qty > 0 ? $qty : 1)) : 0;
+        return [
+            'plan' => $cleanPlan,
+            'device' => $cleanDevice,
+            'qty' => $cleanQty,
+        ];
+    }
+
+    /**
+     * @param array{plan?: string, device?: string, qty?: int} $params
+     */
+    public static function buildReturnUrl(array $params): string
+    {
+        $clean = self::sanitizeReturnParams(
+            (string)($params['plan'] ?? ''),
+            (string)($params['device'] ?? ''),
+            (int)($params['qty'] ?? 0)
+        );
+        $qs = [];
+        if ($clean['plan'] !== '') {
+            $qs['plan'] = $clean['plan'];
+        }
+        if ($clean['device'] !== '') {
+            $qs['device'] = $clean['device'];
+            $qs['qty'] = (string)$clean['qty'];
+        }
+        return $qs !== [] ? '/?' . http_build_query($qs) : '/';
+    }
+
+    public static function beginLogin(array $cfg, string $returnPlan = '', string $returnDevice = '', int $returnQty = 0): never
     {
         self::startSession();
         $issuer = (string)$cfg['personauth_issuer'];
@@ -139,11 +175,13 @@ final class UserAuth
         }
         $state = self::b64url(random_bytes(32));
         $verifier = self::b64url(random_bytes(48));
-        $cleanPlan = preg_match('/^[a-z0-9-]{1,32}$/', $returnPlan) === 1 ? $returnPlan : '';
+        $ret = self::sanitizeReturnParams($returnPlan, $returnDevice, $returnQty);
         $_SESSION['oauth_flow'] = [
             'state' => $state,
             'verifier' => $verifier,
-            'plan' => $cleanPlan,
+            'plan' => $ret['plan'],
+            'device' => $ret['device'],
+            'qty' => $ret['qty'],
             'exp' => time() + 300,
         ];
         $authUrl = $issuer . '/oauth/authorize?' . http_build_query([
@@ -221,7 +259,7 @@ final class UserAuth
                 // Best-effort revocation.
             }
         }
-        return (string)($flow['plan'] ?? '');
+        return self::buildReturnUrl($flow);
     }
 
     public static function logout(): void
