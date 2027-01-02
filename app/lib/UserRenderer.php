@@ -332,6 +332,7 @@ HTML;
           <a href="https://pay.onitok.com/">pay.onitok.com</a>
           <a href="https://get.onitok.com/">get.onitok.com</a>
           <a href="https://docs.onitok.com/" target="_blank" rel="noopener">docs.onitok.com</a>
+          <a href="https://status.onitok.com/">status.onitok.com</a>
         </div>
         <div class="onitok-foot-group">
           <strong>Ekosystem onitok.net</strong>
@@ -342,11 +343,13 @@ HTML;
           <a href="https://get.onitok.net/">get.onitok.net</a>
           <a href="https://docs.onitok.net/">docs.onitok.net</a>
           <a href="https://nas.onitok.net/">nas.onitok.net</a>
+          <a href="https://status.onitok.net/">status.onitok.net</a>
         </div>
         <div class="onitok-foot-group">
           <strong>Infrastruktura i tożsamość</strong>
           <a href="https://personauth.com/" target="_blank" rel="noopener">PersonAuth SSO</a>
           <a href="https://personauth.com/api/v1/portal/menu" target="_blank" rel="noopener">Katalog portali PersonAuth</a>
+          <a href="https://status.personauth.com/" target="_blank" rel="noopener">PersonAuth Status</a>
           <a href="https://github.com/semcod/portalhub" target="_blank" rel="noopener">PortalHub</a>
           <a href="https://github.com/semcod/portalmenu" target="_blank" rel="noopener">PortalMenu</a>
         </div>
