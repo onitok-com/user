@@ -436,4 +436,14 @@ try {
     @rmdir($offerTmp);
 }
 
+$userHtml = UserRenderer::render(null, UserCatalog::packages([]), 'one', 'test-csrf', ['pay_base_url' => 'https://pay.onitok.com']);
+assertUser(
+    str_contains($userHtml, 'onitok-portal-footer')
+    && str_contains($userHtml, 'portalmenu@9edbccfa3a311e5256540c6ff184ab5e3ac38edd/portalmenu.js')
+    && str_contains($userHtml, 'https://personauth.com/')
+    && str_contains($userHtml, 'https://onitok.com/')
+    && str_contains($userHtml, 'https://onitok.net/'),
+    'UserRenderer includes standardized ecosystem footer and pinned PortalMenu widget'
+);
+
 echo "PASS onitok-com/user central live offers overlay\n";
