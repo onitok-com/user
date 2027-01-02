@@ -20,8 +20,12 @@ use Onitok\User\UserCatalog;
 use Onitok\User\UserConfig;
 use Onitok\User\UserStore;
 
+header_remove('X-Powered-By');
+header('Strict-Transport-Security: max-age=31536000');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
+header('X-Frame-Options: DENY');
+header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
 header('Cache-Control: no-store');
 
 $sendJson = static function (int $status, array $payload): never {

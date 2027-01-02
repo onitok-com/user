@@ -20,11 +20,14 @@ use Onitok\User\UserConfig;
 use Onitok\User\UserRenderer;
 use Onitok\User\UserStore;
 
+header_remove('X-Powered-By');
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
+header('Strict-Transport-Security: max-age=31536000');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: DENY');
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.prototypowanie.pl https://personauth.com https://pay.onitok.com; frame-ancestors 'none'; base-uri 'self'");
 
 try {
     $cfg = UserConfig::load();
