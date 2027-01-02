@@ -16,8 +16,9 @@ final class UserRenderer
         return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    public static function render(?array $actor, array $packages, string $selectedPlan, string $csrf, array $cfg, array $orders = []): string
+    public static function render(?array $actor, array $packages, string $selectedPlan, string $csrf, array $cfg, array $orders = [], string $cspNonce = ''): string
     {
+        $nonceAttr = $cspNonce !== '' ? ' nonce="' . self::h($cspNonce) . '"' : '';
         $isAuth = $actor !== null;
         $email = $isAuth ? self::h((string)$actor['email']) : '';
         $retParams = UserAuth::sanitizeReturnParams(
@@ -362,7 +363,7 @@ HTML;
   </footer>
   <script src="{$thinClientUrl}"></script>
   <script src="https://cdn.jsdelivr.net/gh/semcod/portalmenu@9edbccfa3a311e5256540c6ff184ab5e3ac38edd/portalmenu.js" data-portalmenu data-title="PortalHub • PersonAuth" defer></script>
-  <script>
+  <script{$nonceAttr}>
     (function () {
       var PACKAGES = {$pkgJson};
       var HARDWARE_DEVICES = {$hwJson};

@@ -27,7 +27,8 @@ header('Strict-Transport-Security: max-age=31536000');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: DENY');
-header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.prototypowanie.pl https://personauth.com https://pay.onitok.com; frame-ancestors 'none'; base-uri 'self'");
+$cspNonce = base64_encode(random_bytes(16));
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$cspNonce}' https://cdn.jsdelivr.net https://api.prototypowanie.pl; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.prototypowanie.pl https://personauth.com https://pay.onitok.com; frame-ancestors 'none'; base-uri 'self'");
 
 try {
     $cfg = UserConfig::load();
@@ -55,7 +56,7 @@ try {
             }
         }
     }
-    echo UserRenderer::render($actor, $packages, $selectedPlan, $csrf, $cfg, $orders);
+    echo UserRenderer::render($actor, $packages, $selectedPlan, $csrf, $cfg, $orders, $cspNonce);
 } catch (\Throwable $e) {
     $code = $e->getCode();
     http_response_code((is_int($code) && $code >= 400 && $code < 600) ? $code : 500);
